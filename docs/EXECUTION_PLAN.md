@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.3 (2026-12-17).
+> **Status:** Living document, v0.4 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
@@ -126,29 +126,66 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
 
 ## 3. Architecture
 
+### 3.0 High-level infrastructure (Blueprint B §3.1)
+
+The target architecture has three planes. It serves the managed cloud, self-hosted installations and private
+enterprise deployments alike.
+
 ```
-                         ┌──────────────────────────────────────────────┐
-                         │          FLYTTMAIL — MAIL INFRASTRUCTURE      │
-                         │   API · SMTP relay · Templates · Campaigns ·  │
-                         │            Automation · Analytics             │
-                         └──────────────────────────────────────────────┘
-                                             │
-        ┌──────────────────┬─────────────────┼──────────────────┬──────────────────┐
-        │ API Gateway       │ Email Engine     │ Queue Engine      │ Analytics Engine │
-        │ auth, rate limits │ render, validate │ Redis + BullMQ    │ events, reports  │
-        │ quotas, OPALAVA   │ DKIM, tracking   │ workers, retries  │ (ClickHouse)     │
-        └──────────────────┴─────────────────┴──────────────────┴──────────────────┘
-                                             │
-                         ┌───────────────────┴──────────────────┐
-                         │        DELIVERY INFRASTRUCTURE         │
-                         │  provider adapters + failover routing  │
-                         └───────────────────┬──────────────────┘
-               ┌─────────────────────────────┼─────────────────────────────┐
-         Amazon SES                     Own SMTP (Postfix/MTA)          Other relays
-      (initial delivery)              (future: dedicated IPs)        (fallback providers)
-               └─────────────────────────────┼─────────────────────────────┘
-                                             ▼
-                          Recipient mail servers (Gmail, Outlook, Yahoo, corporate)
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                               EMAIL PLATFORM                                  │
+│              Customer dashboard · API · SMTP · Developer SDKs                 │
+└───────────────────────────────────────┬───────────────────────────────────────┘
+                                        ▼
+┌─ APPLICATION AND CONTROL PLANE ───────────────────────────────────────────────┐
+│  Identity & Access                       Configuration                        │
+│  tenants, users, RBAC, API keys          domains, plans, quotas, policies     │
+│  Email API                               Automation                           │
+│  REST, compatibility, SDKs               campaigns, triggers, scheduling      │
+└───────────────────────────────────────┬───────────────────────────────────────┘
+                                        ▼
+┌─ DATA AND PROCESSING PLANE ───────────────────────────────────────────────────┐
+│  PostgreSQL                              Redis / BullMQ                       │
+│  transactional records and tenancy       queues and job scheduling            │
+│  Object storage                          Analytics                            │
+│  attachments and templates               events and ClickHouse                │
+└───────────────────────────────────────┬───────────────────────────────────────┘
+                                        ▼
+┌─ DELIVERY AND INTELLIGENCE PLANE ─────────────────────────────────────────────┐
+│  SMTP transport                          Provider router                      │
+│  outbound delivery workers               SES and other relays                 │
+│  Reputation engine                       OPALAVA                              │
+│  bounces, complaints and health          threat detection and enforcement     │
+└───────────────────────────────────────┬───────────────────────────────────────┘
+                                        ▼
+                  External recipient mail systems
+          Gmail · Outlook · Yahoo · corporate mail servers
+```
+
+| Plane | Component | Maps to system (§3.1) | Prototype today | Gap to close |
+|-------|-----------|-----------------------|-----------------|--------------|
+| Entry | Customer dashboard, API, SMTP, SDKs | 1, 12 | Console (`public/index.html`), REST API, SMTP relay | Next.js console, SDKs (WP 2.9) |
+| Control | **Identity & Access**: tenants, users, RBAC, API keys | 1 | Tenants (accounts) and API keys with full/sending/domain scopes | **Users, organisations and RBAC are not built**; the console signs in with an API key (WP 2.8) |
+| Control | **Configuration**: domains, plans, quotas, policies | 1, 9 | Domains, plans, quotas, feature gating | Tenant-level policies (allowed sender domains, IP allowlists for keys, retention, tracking defaults) |
+| Control | **Email API**: REST, compatibility, SDKs | 1, 2, 12 | `/v1` REST | Resend-compatible mode (WP 2.7), SDKs |
+| Control | **Automation**: campaigns, triggers, scheduling | 4, 7, 8 | Broadcasts, automations, scheduling | Visual builders |
+| Data | **PostgreSQL**: transactional records and tenancy | all | SQLite | Postgres with tenant isolation (row-level security) |
+| Data | **Redis / BullMQ**: queues and job scheduling | 4 | Database-backed queue | BullMQ |
+| Data | **Object storage**: attachments and templates | 2, 5 | Stored inline in the database | S3-compatible storage (BAUTA storage or local, §4) |
+| Data | **Analytics**: events and ClickHouse | 10 | SQL aggregates on the events table | ClickHouse pipeline (WP 4.1) |
+| Delivery | **SMTP transport**: outbound delivery workers | 3 | `mx` provider (direct-to-MX) | MTA cluster (WP 5.1) |
+| Delivery | **Provider router**: SES and other relays | 3 | Ordered failover chain | Rule-based routing (WP 4.3) |
+| Delivery | **Reputation engine**: bounces, complaints and health | 9 | Bounce/complaint processing, suppression, auto-suspend thresholds | Provider-level health, Postmaster/SNDS, IP and domain reputation scores (WP 4.2) |
+| Delivery | **OPALAVA**: threat detection and enforcement | security | Event stream to OPALAVA, built-in rules | OPALAVA enforcement API (`C-08`) |
+
+**The delivery path** behind the provider router (ADR-001):
+
+```
+         Provider router ──► Amazon SES (initial) ──┐
+               │                                    │
+               ├─────────► Other relays (fallback) ─┼──► Recipient mail systems
+               │                                    │
+               └─────────► Own SMTP / MTA (future) ─┘
 ```
 
 ### 3.1 The 12 functional systems
@@ -348,6 +385,8 @@ features are ported and green.
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
 | 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
 | 2.6 | Fallback relay provider in the failover chain | `A-03`, `S-03` |
+| 2.8 | **Identity & Access:** organisations, users, invitations, RBAC roles (owner, admin, developer, billing, read-only), console login (built-in, or BAUTA SSO via `C-04`), MFA, audit log of user actions | `D-12` |
+| 2.9 | **SDKs:** Node.js/TypeScript first, then Python, PHP, Go; generated from an OpenAPI spec | `D-10` |
 | 2.7 | **Resend-compatible API mode:** unversioned `/emails`, `/emails/batch`, `/emails/:id`, `/domains`, `/api-keys`, then audiences/contacts/broadcasts; Resend response and error shapes; test suite that runs the official Resend SDKs against EIP | `D-10`, `L-05` |
 
 **Acceptance:** an application using the official Resend Node.js SDK sends, batches, schedules and retrieves emails
@@ -462,10 +501,9 @@ Tracked as `D-*` rows in the register. The most blocking:
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through *"3.1 High-level infrastructure"*.
+Brief A has been received in full (§1–9). Blueprint B has been received through *"3.1 High-level infrastructure"*, including its diagram.
 Additions still expected:
 
-- [ ] **Blueprint B §3.1 content:** the high-level infrastructure diagram/text. Only the product identity card image came through, so it still needs pasting.
 - [ ] Blueprint B sections after §3.1
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
@@ -475,6 +513,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.4: Blueprint B §3.1 added: three-plane target architecture (control, data and processing, delivery and intelligence) replacing the earlier diagram (§3.0), mapped to systems, prototype and gaps; new WP 2.8 Identity & Access (users, RBAC) and WP 2.9 SDKs; decision `D-12`. |
 | 2026-12-17 | v0.3: Blueprint B §1–2 added: internal designation EIP with brand left open, positioning and identity, two markets with the named internal tenants, ADR-002 (four product decisions), independence principle with standalone defaults (§4), the 12 functional systems mapped to prototype modules (§3.1), ADR-003 modular monolith with extraction criteria, Inbound Email Engine row, new decisions `D-11`, `L-06`, `B-07`. |
 | 2026-12-17 | v0.2: brief §8–9 added: three operating models (§1.1), Resend-compatible API mode (WP 2.7), ADR-001 "Option A first, then Option B" with migration gates (§1.2), operating-model requirements (§6.1), self-hosted edition (WP 4.7), private enterprise and gradual migration (WP 5.4–5.5), new risks and decisions. |
 | 2026-12-17 | v0.1: plan created from the product brief (capabilities, architecture, ecosystem roles, OPALAVA controls, stack, deliverability, five-phase roadmap, tiers) and the prototype's status. |

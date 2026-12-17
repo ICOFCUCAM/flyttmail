@@ -19,7 +19,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 11 | 0 |
+| D — Decisions | 12 | 0 |
 | A — Accounts and access | 8 | 0 |
 | S — Secrets and credentials | 7 | 0 |
 | I — Infrastructure | 7 | 0 |
@@ -44,6 +44,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-08 | Launch order: which group applications move to EIP first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Plan §6.1 |
 | D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Replaces the earlier "Postgres through BAUTA" assumption |
+| D-12 | RBAC role model and console login: roles (proposed: owner, admin, developer, billing, read-only); built-in login with MFA, BAUTA SSO, or both | Identity & Access (WP 2.8) | Phase 2 | PO | Open | |
 | D-10 | Resend-compatible mode scope: endpoints (emails, batch, domains, API keys, audiences/contacts, broadcasts), which official SDKs and version ranges to support | WP 2.7 | Phase 2 | PO | Open | Recommended: Node.js SDK first, emails + batch + domains |
 
 ## A — Accounts and access
