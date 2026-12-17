@@ -1,4 +1,4 @@
-# Flyttmail — Onboarding Register
+# Email Infrastructure Platform (EIP) — Onboarding Register
 
 Everything the [Execution Plan](./EXECUTION_PLAN.md) needs before its work packages can run: decisions, accounts,
 credentials, infrastructure, DNS, integration contracts, legal and business inputs.
@@ -19,14 +19,14 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 10 | 0 |
+| D — Decisions | 11 | 0 |
 | A — Accounts and access | 8 | 0 |
 | S — Secrets and credentials | 7 | 0 |
 | I — Infrastructure | 7 | 0 |
 | N — DNS and domains | 5 | 0 |
 | C — Ecosystem integration contracts | 10 | 0 |
-| L — Legal and compliance | 5 | 0 |
-| B — Business and commercial | 6 | 0 |
+| L — Legal and compliance | 6 | 0 |
+| B — Business and commercial | 7 | 0 |
 
 ---
 
@@ -36,20 +36,21 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 |----|------|------------------|-----------|-------|--------|---------------|
 | D-01 | Confirm target stack (NestJS, Next.js, Postgres via BAUTA, Redis + BullMQ, React Email, ClickHouse later), or keep the prototype stack for Phase 1 | Decides whether Phase 1 is a port or a continuation | Phase 0 | PO | Open | Recommendation in plan §6 |
 | D-02 | Repository layout: monorepo in `flyttmail` (apps + packages), or separate repos | CI, deploys, code sharing | Phase 0 | PO | Open | |
-| D-03 | Product name and brand; public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 | PO | Open | Working name "Flyttmail" |
+| D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | Open | Kept open until `L-06` and `B-07` clear; internal designation "EIP"; proposed tagline "The communication infrastructure for modern software" |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
 | D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
 | D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
 | D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events |
-| D-08 | Launch order: which group applications move to Flyttmail first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
+| D-08 | Launch order: which group applications move to EIP first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Plan §6.1 |
+| D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Replaces the earlier "Postgres through BAUTA" assumption |
 | D-10 | Resend-compatible mode scope: endpoints (emails, batch, domains, API keys, audiences/contacts, broadcasts), which official SDKs and version ranges to support | WP 2.7 | Phase 2 | PO | Open | Recommended: Node.js SDK first, emails + batch + domains |
 
 ## A — Accounts and access
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| A-01 | AWS account (organisation account for Flyttmail) with billing set up | Amazon SES as initial delivery | Phase 1 | PO | Open | |
+| A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Phase 1 | PO | Open | |
 | A-02 | SES production access (out of the sandbox) in the chosen region, with a sending-quota increase request | The sandbox only sends to verified addresses | Phase 1 | PO | Open | AWS review takes about 1 business day; it asks how bounces and complaints are handled (answer: plan §5 and §7) |
 | A-03 | Fallback relay provider account (for example Postmark, Mailgun, or a second SES region) | Failover chain (WP 2.6) | Phase 2 | PO | Open | |
 | A-04 | Hetzner account (projects for staging and production) | Infrastructure | Phase 0 | PO | Open | |
@@ -76,7 +77,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| I-01 | Postgres database for Flyttmail (via BAUTA) for staging and production | Primary data store | Phase 0 | PO | Open | Depends on `C-01` |
+| I-01 | Postgres database for EIP (via BAUTA) for staging and production | Primary data store | Phase 0 | PO | Open | Depends on `C-01` |
 | I-02 | Redis (managed or on Hetzner) for staging and production | BullMQ queues | Phase 0 | PO | Open | Persistence (AOF) enabled |
 | I-03 | Object storage bucket (BAUTA storage) | Attachments, raw message archive | Phase 1 | PO | Open | |
 | I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 5 | PO | Open | |
@@ -98,14 +99,14 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| C-01 | **BAUTA**: where it runs and how a service gets a Postgres database/schema from it | Database for Flyttmail | Phase 0 | PO | Open | No Supabase project named BAUTA was found in the connected organisation; please confirm where BAUTA lives |
-| C-02 | BAUTA tenant model: how a BAUTA tenant/organisation maps to a Flyttmail account | Multi-tenancy, billing | Phase 1 | PO | Open | |
+| C-01 | **BAUTA**: where it runs, its tenant-identity API, and (if `D-11` says so) how it hosts EIP's database | Tenant mapping and managed-cloud hosting; never required by self-hosted editions | Phase 1 | PO | Open | No Supabase project named BAUTA was found in the connected organisation; please confirm where BAUTA lives |
+| C-02 | BAUTA tenant model: how a BAUTA tenant/organisation maps to a EIP account | Multi-tenancy, billing | Phase 1 | PO | Open | |
 | C-03 | BAUTA storage API (buckets, signed URLs) | Attachments, archives | Phase 1 | PO | Open | |
 | C-04 | BAUTA identity/SSO for console users (OIDC?) | Console login, team roles | Phase 2 | PO | Open | The prototype console uses API keys |
 | C-05 | **DEPLOYPRO**: how a service is described and deployed (manifest format, environments, secrets, health checks) | All deployments | Phase 0 | PO | Open | A DeployPro host (`app.deploypro.us`) is connected to this workspace; its API docs are needed |
 | C-06 | DEPLOYPRO dedicated customer deployments (Enterprise private infrastructure) | Phase 5 enterprise | Phase 5 | PO | Open | |
-| C-07 | **OPALAVA** event ingest endpoint and payload format; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on Flyttmail's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
-| C-08 | OPALAVA → Flyttmail action API: who may suspend/reinstate accounts or revoke keys, and how it authenticates | Automated response | Phase 4 | PO + Claude | Open | |
+| C-07 | **OPALAVA** event ingest endpoint and payload format; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on EIP's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
+| C-08 | OPALAVA → EIP action API: who may suspend/reinstate accounts or revoke keys, and how it authenticates | Automated response | Phase 4 | PO + Claude | Open | |
 | C-09 | OPALAVA threat-intel feed (malicious URLs, domains, IPs) | Link screening | Phase 4 | PO | Open | Today: static `BLOCKED_LINK_DOMAINS` list |
 | C-10 | DEPLOYPRO for customer-installed software: install on a customer's own server, upgrade channel, licence-file delivery, rollback | Self-hosted edition (WP 4.7) and private enterprise (WP 5.4) | Phase 4 | PO | Open | Extends `C-05` |
 
@@ -117,6 +118,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | L-02 | Marketing consent and unsubscribe rules per market (GDPR, ePrivacy, Norwegian Marketing Control Act, CAN-SPAM) | Campaign features | Phase 3 | PO | Open | |
 | L-03 | Data Processing Agreement and sub-processor list (AWS, Hetzner, the fallback relay) | B2B customers in the EU | Phase 1 (commercial) | PO | Open | |
 | L-04 | Customer verification (KYC) for paid plans and higher limits | Abuse prevention | Phase 2 | PO | Open | |
+| L-06 | Trademark clearance for candidate brand names (EUIPO, Norway, USPTO, and the WIPO Madrid system if going international) | Choosing the final brand (`D-03`) | Phase 1 (commercial) | PO | Open | |
 | L-05 | Legal review of marketing a "Resend-compatible" API (trademark use, nominative wording) | WP 2.7 launch | Phase 2 | PO | Open | |
 
 ## B — Business and commercial
@@ -125,7 +127,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 |----|------|------------------|-----------|-------|--------|---------------|
 | B-01 | Final pricing and allowances from cost model (SES fees, infrastructure, support) | Plan limits in `src/config.ts` | Phase 2 | PO | Open | Current values are illustrative |
 | B-02 | Billing provider (for example Stripe) and invoicing entity | Paid subscriptions | Phase 3 | PO | Open | |
-| B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | |
+| B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | Candidates named in Blueprint B: OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand |
 | B-04 | Enterprise offer: dedicated IP pricing, SLA terms | Phase 5 | Phase 5 | PO | Open | |
 | B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`) | Required by mailbox providers and SES | Phase 1 | PO | Open | |
+| B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | |
 | B-06 | Pricing for the self-hosted licence and private enterprise contracts | Operating models two and three | Phase 4 | PO | Open | Plan §9 |

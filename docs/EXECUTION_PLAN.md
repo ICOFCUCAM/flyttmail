@@ -1,6 +1,11 @@
-# Flyttmail — Execution Plan
+# Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.2 (2026-12-17).
+> **Status:** Living document, v0.3 (2026-12-17).
+> **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
+> company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
+> code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
+> **Sources:** Brief A, *"Proprietary email infrastructure"* (§1–9); Blueprint B, *"Proprietary Email
+> Infrastructure Platform — Architecture & Product Blueprint"* (§1–3.1 so far).
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
 > A work item can start only when its register dependencies are marked **Ready**.
@@ -21,35 +26,59 @@
 
 ## 1. Vision and positioning
 
-Flyttmail is a **proprietary email infrastructure and delivery platform** inside the group's technology ecosystem.
-It replaces dependence on Resend, SendGrid or Mailgun with a product the group owns.
+EIP is an **independent, proprietary email infrastructure platform** that competes with Resend. It also offers
+something Resend's standard managed service does not: customers can **buy the platform and deploy it on their own
+infrastructure**.
 
-- **Internal use.** Every group application sends transactional email, authentication email, notifications and
-  marketing campaigns through Flyttmail.
-- **Commercial use.** Developers and companies buy it as a service through an API, an SMTP relay, a dashboard and
-  subscription plans.
+**Positioning:** *a programmable, intelligent and deployable email infrastructure platform.* It is not limited to
+sending email. It is the infrastructure for businesses to communicate with customers, for developers to build
+messaging into applications, and for organisations to run their own email delivery.
 
-**The key architectural distinction:** Flyttmail's software owns the API, users, templates, queues, analytics and
+**Proposed identity (placeholder until the brand is chosen):** *"The communication infrastructure for modern
+software."* Attributes: **API-first · developer-focused · self-hostable · security-first.**
+
+**Two markets:**
+
+1. **The group's own ecosystem:** OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand and future
+   applications. Each sends transactional email, authentication email, notifications and campaigns through EIP.
+2. **External customers:** software developers, SaaS companies, enterprises, agencies, NGOs and businesses that need
+   reliable email infrastructure. They buy it through an API, an SMTP relay, a dashboard and subscription plans, or
+   as a self-hosted product.
+
+### 1.0 Product decisions (ADR-002, decided)
+
+| Decision | Selected | Consequence for this plan |
+|----------|----------|---------------------------|
+| Customer market | **Internal and external** | Multi-tenant from day one; group applications are the first tenants (`B-03`) |
+| Delivery | **Hybrid** | Provider adapters (SES, relays) plus own MTA; ADR-001 decides the order |
+| Compatibility | **Resend-compatible** | WP 2.7 is in scope for the commercial launch, not optional |
+| Product ownership | **Independent proprietary product** | A separate commercial business unit with its own codebase, API, database boundaries, pricing, documentation and deployment lifecycle |
+
+**Independence principle:** EIP *integrates* with the group's other platforms but must not *depend* on them to run.
+Every integration (BAUTA, DEPLOYPRO, OPALAVA) sits behind an interface with a standalone default, so the managed
+cloud, self-hosted and private editions all work without the rest of the ecosystem (§4).
+
+**The key architectural distinction:** EIP's software owns the API, users, templates, queues, analytics and
 customer experience (the *control plane*). A delivery engine or external provider transports the messages (the
 *delivery plane*). The platform starts on an established provider (Amazon SES) and gradually takes over more of the
 delivery infrastructure (own SMTP, dedicated IPs), without customers noticing the switch.
 
 ### 1.1 Strategic direction: a platform, not a Resend clone
 
-Flyttmail is built as an **independent email infrastructure platform**, not a copy of Resend. It is sold in three
+EIP is built as an **independent email infrastructure platform**, not a copy of Resend. It is sold in three
 operating models from one codebase:
 
 | Operating model | Who runs it | Delivered through | Typical customer |
 |-----------------|-------------|-------------------|------------------|
-| **Managed cloud** | Flyttmail (the group) | Hosted API, SMTP relay and console | Developers, SMBs, group applications |
+| **Managed cloud** | EIP (the group) | Hosted API, SMTP relay and console | Developers, SMBs, group applications |
 | **Self-hosted** | The customer, on their own servers | Licensed software installed and upgraded with DeployPro | Companies that must keep mail data in-house |
 | **Private enterprise** | Dedicated infrastructure for one organisation, under its own domains | DeployPro private deployment, dedicated IPs, custom capacity | Large organisations, the public sector, regulated industries |
 
 The codebase must therefore run as a single-tenant install with no managed-cloud-only dependencies (§6.1).
 
 **Resend-compatible API mode.** A compatibility layer lets developers move existing Resend integrations to
-Flyttmail with minimal code changes: they change the base URL and the API key, and keep the Resend SDK. Resend's API
-and SDK design is the compatibility target. This is a migration tool for acquiring customers; Flyttmail's own `/v1`
+EIP with minimal code changes: they change the base URL and the API key, and keep the Resend SDK. Resend's API
+and SDK design is the compatibility target. This is a migration tool for acquiring customers; EIP's own `/v1`
 API remains the primary interface (WP 2.7).
 
 ### 1.2 Architectural decision ADR-001: own the platform first, then the delivery infrastructure
@@ -90,6 +119,7 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
 | 5 | **Email Automation** | Welcome sequences, password resets, reminders, event-triggered messages, conditional workflows | ✅ event triggers (`POST /v1/events`), contact-created triggers, send / wait / condition steps, run tracking · ⬜ visual workflow builder, branching beyond forward jumps, goal exits, per-run timeline UI |
 | 6 | **Developer Platform** | API keys, webhooks, logs, usage limits, documentation, SDKs, developer environments | ✅ API keys, signed webhooks with retries and delivery log, activity log, plans with quotas, per-key rate limits, operator console · ⬜ public docs site, SDKs, sandbox/test-mode keys, team members and roles |
 | — | **Abuse protection (OPALAVA)** | See §5 | 🟡 content screening, volume/bounce/complaint auto-suspend, credential-stuffing detection, security event stream to OPALAVA · ⬜ OPALAVA-side rules, URL reputation, ML scoring |
+| — | **Inbound Email Engine** | Receiving, parsing and routing incoming mail | ⬜ (the SMTP relay's parser, `mailparser`, can be reused) |
 | — | **Commercial** | Plans, billing, onboarding | 🟡 plan limits and feature gating · ⬜ billing provider, self-serve signup, invoices, customer KYC |
 | — | **Resend-compatible API mode** | Drop-in endpoints for Resend SDK users | 🟡 the prototype's send body already uses the same field names (`from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `html`, `text`, `headers`, `attachments`, `tags`, `scheduled_at`, `Idempotency-Key`) · ⬜ unversioned paths, response and error shapes, SDK test suite |
 | — | **Self-hosted / private distribution** | Installable, licensed, upgradable product | 🟡 the prototype already runs as one self-contained process (`ROLE=all`, SQLite) · ⬜ packaging, licensing, DeployPro installer, upgrade channel |
@@ -121,7 +151,43 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
                           Recipient mail servers (Gmail, Outlook, Yahoo, corporate)
 ```
 
-### 3.1 Components
+### 3.1 The 12 functional systems
+
+The platform consists of 12 major functional systems. Each one is a module with an explicit interface.
+
+| # | System | Main responsibility | Prototype module(s) | Status | Phase |
+|---|--------|---------------------|---------------------|--------|-------|
+| 1 | **API Gateway** | REST API, authentication, rate limits, quotas, Resend-compatible mode | `src/auth.ts`, `src/routes/*` | ✅ (compat mode ⬜) | 1–2 |
+| 2 | **Email Engine** | Message composition and processing: validation, rendering, content screening, MIME, DKIM, tracking | `src/services/emails.ts`, `tracking.ts`, `security.ts` | ✅ | 1 |
+| 3 | **Delivery Engine** | SMTP and provider integrations (SES, relays, own MTA), failover routing, SMTP relay intake | `src/services/providers.ts`, `src/smtp-relay.ts` | ✅ (own MTA cluster ⬜) | 1, 5 |
+| 4 | **Queue Engine** | Scheduling, retries and throughput | `src/worker.ts` | ✅ (BullMQ ⬜) | 2 |
+| 5 | **Template Studio** | Visual and code-based email design, versions | `src/services/templates.ts` | 🟡 (visual builder, React Email ⬜) | 1, 3 |
+| 6 | **Contact Management** | Contacts, lists and segmentation | `src/services/contacts.ts`, `segments.ts` | ✅ | 3 |
+| 7 | **Campaign Engine** | Newsletters and bulk campaigns | `src/services/broadcasts.ts` | ✅ | 3 |
+| 8 | **Automation Engine** | Trigger-based communication | `src/services/automations.ts` | ✅ (visual builder ⬜) | 3 |
+| 9 | **Deliverability Intelligence** | Reputation, bounces and complaints, suppression, abuse signals | `src/services/suppressions.ts`, `sns.ts`, `security.ts` | 🟡 (Postmaster/SNDS, DSN/ARF ⬜) | 4 |
+| 10 | **Analytics Engine** | Logs, statistics and reporting | `src/routes/platform.ts` (`/v1/analytics`, `/v1/activity`) | 🟡 (ClickHouse, provider breakdown ⬜) | 4 |
+| 11 | **Inbound Email Engine** | Receiving, parsing and routing incoming mail (replies, inbound addresses, bounces) | — | ⬜ | 5 (see WP 5.3) |
+| 12 | **Developer Platform** | SDKs, webhooks, API keys, documentation, developer environments | `src/routes/platform.ts`, `public/index.html` | 🟡 (SDKs, docs site, test-mode keys ⬜) | 2, 4 |
+
+Cross-cutting: **Security** (OPALAVA integration, §5) and **Tenant administration** (`src/routes/admin.ts`).
+
+### 3.1.1 Architectural decision ADR-003: modular monolith first
+
+Do **not** start with 12 microservices. Build one modular backend in which each system above is a module:
+
+- Each module owns its tables. Other modules reach that data only through the module's service interface, never by
+  querying its tables. This is what makes later extraction possible.
+- Modules communicate through in-process interfaces and domain events (for example `email.delivered`), which are the
+  same events that later travel over a queue.
+- Deploy as a few roles of the same build: `api`, `worker`, `smtp-relay` (and later `mta`, `inbound`). The prototype
+  already separates `ROLE=api|worker`.
+- **Extract a module into its own service only when** one of these holds: it needs independent scaling (likely
+  first: Delivery Engine, Queue workers, Inbound); it needs operational isolation (MTA nodes with their own IPs);
+  it needs a different runtime or release cadence; or a separate team owns it.
+- Expected extraction order: Delivery Engine/MTA → Inbound Email Engine → Analytics Engine (ClickHouse pipeline).
+
+### 3.1.2 Prototype components (reference)
 
 | Component | Responsibility | Prototype file(s) |
 |-----------|----------------|-------------------|
@@ -150,22 +216,26 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
 
 ## 4. Ecosystem integration
 
-| Platform | Responsibility | Integration contract Flyttmail needs |
+| Platform | Responsibility | Integration contract EIP needs |
 |----------|----------------|--------------------------------------|
-| **BAUTA** | Core backend, database, tenant management, API and storage | PostgreSQL connection (or schema) for Flyttmail; tenant identity (how a BAUTA tenant maps to a Flyttmail account); object storage for attachments and archived raw messages; SSO for the console. **Register: `C-01`–`C-04`** |
+| **BAUTA** | Core backend, database, tenant management, API and storage | Tenant identity (how a BAUTA tenant maps to an EIP account); optional object storage for attachments and archived raw messages; optional SSO for the console. **Database boundary:** under the independence principle EIP owns its own Postgres database; whether BAUTA *hosts* it for the managed cloud is decision `D-11`. Self-hosted and private editions never need BAUTA. **Register: `C-01`–`C-04`, `D-11`** |
 | **DEPLOYPRO** | Server provisioning, installation, upgrades, customer deployments | Deployment manifests for API, workers, MTA nodes, Redis and ClickHouse; secret injection; zero-downtime upgrade flow; dedicated per-customer deployments for Enterprise. **Register: `C-05`–`C-06`** |
-| **OPALAVA** | Security monitoring, abuse detection, API protection, threat intelligence | Ingest endpoint for Flyttmail security events (signed, implemented: `OPALAVA_WEBHOOK_URL`); action API so OPALAVA can suspend or reinstate an account or block a key; threat-intel feed (malicious URLs/domains, IPs). **Register: `C-07`–`C-09`** |
-| **Flyttmail** | Email APIs, delivery, campaigns, automation and analytics | Exposes: REST API, SMTP relay, webhooks, admin API, security event stream |
+| **OPALAVA** | Security monitoring, abuse detection, API protection, threat intelligence | Ingest endpoint for EIP security events (signed, implemented: `OPALAVA_WEBHOOK_URL`); action API so OPALAVA can suspend or reinstate an account or block a key; threat-intel feed (malicious URLs/domains, IPs). **Register: `C-07`–`C-09`** |
+| **EIP** | Email APIs, delivery, campaigns, automation and analytics | Exposes: REST API, SMTP relay, webhooks, admin API, security event stream |
 
-Group applications (for example the FlyttGo products) become the first tenants: each gets a Flyttmail account,
-verifies its sending domain, and swaps its current email provider for the Flyttmail API or SMTP relay.
+Each integration has a standalone default so EIP runs without it: local Postgres instead of BAUTA hosting, local
+object storage (S3-compatible) instead of BAUTA storage, built-in auth instead of BAUTA SSO, a plain container or
+Compose install instead of DEPLOYPRO, and built-in abuse rules instead of OPALAVA.
+
+Group applications (OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand) become the first tenants: each gets a EIP account,
+verifies its sending domain, and swaps its current email provider for the EIP API or SMTP relay.
 
 ## 5. Security and abuse prevention (OPALAVA)
 
 A commercial email platform is a target: attackers want its reputation to send spam and phishing. Each threat below
-has a control in Flyttmail and a role for OPALAVA.
+has a control in EIP and a role for OPALAVA.
 
-| Threat | Flyttmail control | Status | OPALAVA role |
+| Threat | EIP control | Status | OPALAVA role |
 |--------|-------------------|--------|--------------|
 | API credential theft / unauthorized access | Keys stored hashed (SHA-256), shown once; sending-only and domain-scoped keys; revocation; `last_used_at`; key events logged | ✅ | Alert on use from new geographies or ASNs; key-leak scanning |
 | Compromised accounts sending spam | Bounce rate >10% (≥100 sends) or complaint rate >0.3% (≥300) in 24h → auto-suspend; queued mail is **held**, not sent | ✅ | Correlate with login anomalies; decide reinstatement |
@@ -216,7 +286,7 @@ admin API.
 Building the API is the easy part. Reliable inbox placement at Gmail, Outlook and Yahoo is the hard part, and it
 gates the commercial launch.
 
-| # | Requirement | How Flyttmail meets it | Status |
+| # | Requirement | How EIP meets it | Status |
 |---|-------------|------------------------|--------|
 | 1 | SPF | Per-domain record (`v=spf1 include:<platform SPF> ~all`) generated and verified | ✅ (platform SPF host: `N-02`) |
 | 2 | DKIM | 2048-bit RSA key per domain, generated on creation; every message signed | ✅ (key rotation ⬜) |
@@ -229,7 +299,7 @@ gates the commercial launch.
 | 9 | Provider-specific monitoring | Google Postmaster Tools, Microsoft SNDS, per-provider bounce breakdown | ⬜ Phase 4 (`A-05`, `A-06`) |
 | 10 | Unsubscribe and regulation | RFC 8058 one-click `List-Unsubscribe` on broadcasts; Gmail/Yahoo bulk-sender rules (spam rate below 0.3%); GDPR, ePrivacy, CAN-SPAM | 🟡 legal review ⬜ (`L-01`–`L-04`) |
 
-**Delivery strategy:** start on Amazon SES behind the Flyttmail API. This lets the group own the software and the
+**Delivery strategy:** start on Amazon SES behind the EIP API. This lets the group own the software and the
 customer experience without first having to build a sending reputation. Add other relays as fallback, then move
 volume to the own MTA tenant by tenant once IPs are warmed.
 
@@ -261,7 +331,7 @@ them on the target stack, carrying over the prototype's tests.
 | 1.3 | Send API: single, batch, idempotency, validation, content screening | 1.1 |
 | 1.4 | Templates with versions and preview; React Email engine | `D-04` |
 | 1.5 | SES adapter in production mode; SNS feedback endpoint | `A-01`, `A-02`, `S-01`, `S-02` |
-| 1.6 | First internal tenant (one group application) live on Flyttmail | `B-03` |
+| 1.6 | First internal tenant (one group application) live on EIP | `B-03` |
 
 **Acceptance:** an email sent through the API from a verified domain arrives in Gmail and Outlook inboxes with SPF, DKIM
 and DMARC all `pass`. A hard bounce from SES suppresses the address within one minute. All prototype tests for these
@@ -278,10 +348,10 @@ features are ported and green.
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
 | 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
 | 2.6 | Fallback relay provider in the failover chain | `A-03`, `S-03` |
-| 2.7 | **Resend-compatible API mode:** unversioned `/emails`, `/emails/batch`, `/emails/:id`, `/domains`, `/api-keys`, then audiences/contacts/broadcasts; Resend response and error shapes; test suite that runs the official Resend SDKs against Flyttmail | `D-10`, `L-05` |
+| 2.7 | **Resend-compatible API mode:** unversioned `/emails`, `/emails/batch`, `/emails/:id`, `/domains`, `/api-keys`, then audiences/contacts/broadcasts; Resend response and error shapes; test suite that runs the official Resend SDKs against EIP | `D-10`, `L-05` |
 
 **Acceptance:** an application using the official Resend Node.js SDK sends, batches, schedules and retrieves emails
-through Flyttmail by changing only the base URL and the API key. Killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
+through EIP by changing only the base URL and the API key. Killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
 delivered at least once with valid signatures. Load test: sustained 100 emails/s for 1 hour, p95 API latency
 <150 ms, queue drains.
 
@@ -383,17 +453,20 @@ pricing). A full Developer plan (50k emails) therefore costs about USD 5 in deli
 Tracked as `D-*` rows in the register. The most blocking:
 
 1. **`D-01` Stack confirmation:** NestJS + Next.js + Postgres (BAUTA) + BullMQ, as recommended, or keep the prototype stack for Phase 1?
-2. **`D-03` Brand and domains:** product name (working name *Flyttmail*), API domain, platform SPF/bounce hostnames.
-3. **`C-01` BAUTA:** where it lives and how Flyttmail gets a Postgres database and tenant identity from it. No Supabase project named BAUTA is visible; an *Opalava* project exists (inactive).
-4. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
-5. **`D-09` Self-hosted licensing:** model (annual per installation, volume tiers) and when the self-hosted edition ships (planned: Phase 4).
-6. **`D-10` Resend compatibility scope:** which endpoints and SDKs, and at which version.
+2. **`D-03` Brand and domains:** final brand after trademark (`L-06`), domain and company-name (`B-07`) checks; until then *EIP*. Then API domain and platform SPF/bounce hostnames.
+3. **`D-11` Database boundary:** own Postgres for EIP (recommended, given the independence principle), hosted on BAUTA infrastructure or separately?
+4. **`C-01` BAUTA:** where it lives and what tenant identity it provides. No Supabase project named BAUTA is visible; an *Opalava* project exists (inactive).
+5. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
+6. **`D-09` Self-hosted licensing:** model (annual per installation, volume tiers) and when the self-hosted edition ships (planned: Phase 4).
+7. **`D-10` Resend compatibility scope:** which endpoints and SDKs, and at which version.
 
 ## 13. Pending input from the product owner
 
-The brief has been received through *"9. One important architectural decision"*. Additions still expected:
+Brief A has been received in full (§1–9). Blueprint B has been received through *"3.1 High-level infrastructure"*.
+Additions still expected:
 
-- [ ] Any sections after §9 of the brief (go-to-market, team, budget, timeline)
+- [ ] **Blueprint B §3.1 content:** the high-level infrastructure diagram/text. Only the product identity card image came through, so it still needs pasting.
+- [ ] Blueprint B sections after §3.1
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -402,5 +475,6 @@ The brief has been received through *"9. One important architectural decision"*.
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.3: Blueprint B §1–2 added: internal designation EIP with brand left open, positioning and identity, two markets with the named internal tenants, ADR-002 (four product decisions), independence principle with standalone defaults (§4), the 12 functional systems mapped to prototype modules (§3.1), ADR-003 modular monolith with extraction criteria, Inbound Email Engine row, new decisions `D-11`, `L-06`, `B-07`. |
 | 2026-12-17 | v0.2: brief §8–9 added: three operating models (§1.1), Resend-compatible API mode (WP 2.7), ADR-001 "Option A first, then Option B" with migration gates (§1.2), operating-model requirements (§6.1), self-hosted edition (WP 4.7), private enterprise and gradual migration (WP 5.4–5.5), new risks and decisions. |
 | 2026-12-17 | v0.1: plan created from the product brief (capabilities, architecture, ecosystem roles, OPALAVA controls, stack, deliverability, five-phase roadmap, tiers) and the prototype's status. |

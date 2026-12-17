@@ -1,4 +1,4 @@
-# Flyttmail
+# Flyttmail (EIP prototype)
 
 Proprietary email infrastructure and delivery platform: email API, SMTP relay, templates, campaigns, automation,
 delivery intelligence and abuse protection, with delivery through Amazon SES, other relays or the platform's own MTA.
