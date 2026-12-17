@@ -19,10 +19,10 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 14 | 0 |
+| D — Decisions | 17 | 0 |
 | A — Accounts and access | 9 | 0 |
-| S — Secrets and credentials | 8 | 0 |
-| I — Infrastructure | 7 | 0 |
+| S — Secrets and credentials | 9 | 0 |
+| I — Infrastructure | 9 | 0 |
 | N — DNS and domains | 5 | 0 |
 | C — Ecosystem integration contracts | 10 | 0 |
 | L — Legal and compliance | 6 | 0 |
@@ -46,6 +46,9 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Replaces the earlier "Postgres through BAUTA" assumption |
 | D-12 | RBAC role model and console login: roles (proposed: owner, admin, developer, billing, read-only); built-in login with MFA, BAUTA SSO, or both | Identity & Access (WP 2.8) | Phase 2 | PO | Open | |
 | D-10 | Resend compatibility scope: which official Resend SDKs and version ranges the compatibility suite certifies | WP 2.7 | Phase 2 | PO | Open | Endpoint list fixed by Blueprint B §4 (plan §3.6); recommended first: the Node.js SDK |
+| D-15 | Console navigation: do campaigns (broadcasts) live under the **Audience** or the **Automation** workspace? (Blueprint B §6 lists six workspaces but does not place campaigns) | Next.js console (WP 2.5) | Phase 2 | PO | Open | Plan §2.1 |
+| D-16 | "Preview across email clients" (Blueprint B §6.2): build our own rendering farm, or license an inbox-preview API (for example Litmus or Email on Acid) | Template Studio (WP 3.8) | Phase 3 | PO | Open | Licensing is faster; building avoids per-preview cost |
+| D-17 | Support-ticket targets for inbound email (Blueprint B §6.5): which helpdesk systems to connect first (for example Zendesk, Freshdesk, Jira Service Management, or a group product) | Inbound Email Engine (WP 5.3) | Phase 5 | PO | Open | |
 | D-14 | Default delivery policies: message types (transactional, marketing, system) and the routes permitted for each; default transport order; cost policies offered to tenants (cheapest, balanced, best deliverability); geographic/regulatory rules | Transport selection engine (WP 4.3), plan §3.7 | Phase 4 | PO | Open | Recommended: keep marketing off the transactional SES pool from day one |
 | D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names depend on `D-03` |
 
@@ -76,6 +79,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | S-05 | TLS certificates for the SMTP relay hostname (or ACME automation) | SMTP relay on 587/465 | Phase 2 | Claude | Open | |
 | S-06 | `OPALAVA_SECRET` shared with OPALAVA | Signs the security event stream | Phase 4 | PO + OPALAVA | Open | |
 | S-07 | Billing provider API keys | Paid plans | Phase 3 | PO | Open | See `B-02` |
+| S-09 | Encryption keys for data at rest: database/backup encryption and envelope encryption of DKIM private keys and webhook signing secrets, in KMS or the secret store (`D-06`), with a rotation schedule | Security baseline (WP 1.7); Blueprint B §7.1 data and secret security | Phase 1 | PO + Claude | Open | The prototype stores DKIM keys and webhook secrets in plain text |
 | S-08 | Encryption key (KMS or a key in the secret store) for customers' own provider/SMTP credentials | Customer-managed delivery mode (WP 4.8): those credentials must be encrypted at rest | Phase 4 | PO + Claude | Open | |
 
 ## I — Infrastructure
@@ -88,6 +92,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 5 | PO | Open | |
 | I-05 | ClickHouse (managed or self-hosted) | Analytics at volume | Phase 4 | PO | Open | |
 | I-07 | Container registry and release signing for distributable images (self-hosted and private editions) | Customers install signed releases | Phase 4 | PO + Claude | Open | |
+| I-08 | Host hardening baseline: hardened OS images, firewalls, private networks between planes, SSH policy, patching; applied by DeployPro | Blueprint B §7.1 infrastructure security (WP 1.7) | Phase 1 | PO | Open | |
+| I-09 | Write-once (object-lock) storage for the immutable audit log | Blueprint B §7.1 audit security (WP 4.10) | Phase 4 | PO | Open | |
 | I-06 | Monitoring stack: OpenTelemetry collector, Prometheus, Grafana, alert routing | Operations | Phase 0 | PO | Open | |
 
 ## N — DNS and domains
@@ -110,8 +116,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | C-04 | BAUTA identity/SSO for console users (OIDC?) | Console login, team roles | Phase 2 | PO | Open | The prototype console uses API keys |
 | C-05 | **DEPLOYPRO**: how a service is described and deployed (manifest format, environments, secrets, health checks) | All deployments | Phase 0 | PO | Open | A DeployPro host (`app.deploypro.us`) is connected to this workspace; its API docs are needed |
 | C-06 | DEPLOYPRO dedicated customer deployments (Enterprise private infrastructure) | Phase 5 enterprise | Phase 5 | PO | Open | |
-| C-07 | **OPALAVA** event ingest endpoint and payload format; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on EIP's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
-| C-08 | OPALAVA → EIP action API: who may suspend/reinstate accounts or revoke keys, and how it authenticates | Automated response | Phase 4 | PO + Claude | Open | |
+| C-07 | **OPALAVA Email Security Intelligence** (Blueprint B §7.2): ingest endpoint and payload format for API protection, abuse intelligence and threat detection signals; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on EIP's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
+| C-08 | OPALAVA → EIP decision API for the Email Platform Enforcement Layer: the five actions (Allow, Rate-limit, Quarantine, Block, Alert), their scopes (message, key, domain, campaign, stream, tenant), authentication, and which actions need human approval | Automated response | Phase 4 | PO + Claude | Open | |
 | C-09 | OPALAVA threat-intel feed (malicious URLs, domains, IPs) | Link screening | Phase 4 | PO | Open | Today: static `BLOCKED_LINK_DOMAINS` list |
 | C-10 | DEPLOYPRO for customer-installed software: install on a customer's own server, upgrade channel, licence-file delivery, rollback | Self-hosted edition (WP 4.7) and private enterprise (WP 5.4) | Phase 4 | PO | Open | Extends `C-05` |
 

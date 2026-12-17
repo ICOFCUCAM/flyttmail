@@ -1,11 +1,11 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.7 (2026-12-17).
+> **Status:** Living document, v0.8 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
 > **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
-> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–5). This plan organises them
+> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–7.2). This plan organises them
 > into work; it does not replace them. Where they disagree, the source wins until the product owner decides.
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
@@ -108,7 +108,9 @@ There are two fundamentally different ways to own email infrastructure:
   4. bounce and feedback-loop processing for own IPs live and tested.
 - SES stays in the chain as a fallback after migration.
 
-## 2. Capability map and current status
+## 2. Product specification and current status
+
+### 2.0 Capability map
 
 A working **prototype** is in this repository (`src/`, 18 passing tests). It proves the domain logic end to end on a
 deliberately simple stack (Fastify + SQLite + a database-backed queue). The production build moves this logic onto
@@ -127,6 +129,178 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
 | — | **Commercial** | Plans, billing, onboarding | 🟡 plan limits and feature gating · ⬜ billing provider, self-serve signup, invoices, customer KYC |
 | — | **Resend-compatible API mode** | Drop-in endpoints for Resend SDK users | 🟡 the prototype's send body already uses the same field names (`from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `html`, `text`, `headers`, `attachments`, `tags`, `scheduled_at`, `Idempotency-Key`) · ⬜ unversioned paths, response and error shapes, SDK test suite |
 | — | **Self-hosted / private distribution** | Installable, licensed, upgradable product | 🟡 the prototype already runs as one self-contained process (`ROLE=all`, SQLite) · ⬜ packaging, licensing, DeployPro installer, upgrade channel |
+
+### 2.1 Console: six workspaces (Blueprint B §6)
+
+Source: [Blueprint B §6](./source/B-blueprint.md#6-complete-functional-product-specification). The dashboard, the
+*Email Infrastructure Console*, is organised around six major workspaces:
+
+```
+Email Infrastructure Console
+Conceptual dashboard layout
+
+  Sending                                   Templates
+  Transactional messages and API delivery.  Design, preview and version management.
+
+  Audience                                  Automation
+  Contacts, groups and segmentation.        Triggers and multi-step workflows.
+
+  Analytics                                 Developers
+  Delivery and campaign intelligence.       API keys, logs, SDKs and webhooks.
+```
+
+| Workspace | Scope (source) | Product sections | Prototype console today |
+|-----------|----------------|------------------|-------------------------|
+| Sending | Transactional messages and API delivery | §2.2 | *Emails*, *Send test*, *Suppressions* views |
+| Templates | Design, preview and version management | §2.3 | *Templates* view (HTML editor, preview, save as new version) |
+| Audience | Contacts, groups and segmentation | §2.4 | *Audiences* view (create, import) |
+| Automation | Triggers and multi-step workflows | §2.5 | *Automations* view (JSON definition, pause, delete), *Broadcasts* view |
+| Analytics | Delivery and campaign intelligence | §2.7 | *Overview* (rates, daily chart), *Activity log* |
+| Developers | API keys, logs, SDKs and webhooks | §2.0 row 6, §3.6 | *Domains*, *API keys*, *Webhooks* views |
+
+The prototype groups its views as Delivery / Content / Developers. The production console (Next.js, WP 2.5) uses
+the six workspaces above as its top-level navigation. Campaigns (*Broadcasts*) sit under **Audience** or
+**Automation**; the source does not say which, so this is open as `D-15`.
+
+### 2.2 Transactional email (Blueprint B §6.1)
+
+Required support, from the source:
+
+| Transactional use case | How EIP serves it | Prototype |
+|------------------------|-------------------|-----------|
+| Registration confirmation | API/SMTP send or automation on a `user.registered` event, from a template | ✅ |
+| Password resets | API send; highest priority in the isolated transactional stream | 🟡 (no isolation, see below) |
+| Two-factor authentication | API send of one-time codes; highest priority; short expiry; never tracked (no open pixel or click rewriting) | 🟡 (no priority; tracking is per domain, not per message type) |
+| Login alerts | API send or automation on a security event | ✅ |
+| Invoices and receipts | API send with attachments (up to 10 MB in total) | ✅ |
+| Order confirmations | API send or automation on an order event | ✅ |
+| Application notifications | API/SMTP send, batch | ✅ |
+| Account changes | API send or automation | ✅ |
+| System alerts | API/SMTP send | ✅ |
+
+**Isolation requirement (source):** *"Transactional email must be isolated from marketing campaigns so that campaign
+problems cannot interrupt critical password resets or security notifications."*
+
+⚠ **Prototype gap.** Broadcast emails and transactional emails share one queue (claimed in `next_attempt_at` order),
+one provider chain, one quota and one reputation. Automatic suspension is account-wide. A large or troubled campaign
+can therefore delay or stop password resets. The production design (WP 2.11) introduces **message streams**:
+
+| Aspect | Transactional stream | Marketing stream |
+|--------|----------------------|------------------|
+| Classification | API/SMTP sends and automations marked transactional | Broadcasts, and automations marked marketing |
+| Queue and workers | Own queue and worker pool, highest priority | Own queue and worker pool, throttled |
+| Delivery routes | Transactional-only routes and IP pool (`D-14`) | Marketing routes and IP pool, never the transactional pool |
+| Reputation tracking | Separate bounce/complaint rates | Separate bounce/complaint rates |
+| Abuse containment | Suspended only on evidence against transactional traffic itself | Paused first when marketing metrics cross thresholds; the transactional stream keeps flowing |
+| Quota | Separate allowance, or a reserved share, so campaigns cannot use up transactional capacity | Separate allowance |
+| Tracking | Off by default; never on authentication email | Per tenant/domain setting |
+| Unsubscribe | Not applicable (required service messages) | Mandatory one-click unsubscribe |
+
+### 2.3 Template Studio (Blueprint B §6.2)
+
+Two editing experiences, from the source:
+
+| Experience | Requirement (source) | Prototype | Work package |
+|------------|----------------------|-----------|--------------|
+| **Visual builder** | Drag-and-drop components | ⬜ | 3.5 |
+| | Headers, footers and buttons | ⬜ | 3.5 |
+| | Responsive layouts | ⬜ | 3.5 |
+| | Image and attachment support | ⬜ images (no asset storage); attachments only per send | 3.5, `I-03` |
+| | Preview across email clients | ⬜ | 3.8, `D-16` |
+| **Developer builder** | HTML and CSS editing | 🟡 HTML textarea in the console; no CSS inlining | 3.8 |
+| | React Email rendering | ⬜ | 1.4 |
+| | Dynamic variables | ✅ `{{ var }}` (escaped), `{{{ var }}}` (raw), `{{ var \| "fallback" }}`, dotted paths | 1.4 |
+| | Template versioning | ✅ immutable versions; send or preview any version | 1.4 |
+| | Test rendering | 🟡 `POST /v1/templates/:id/preview` renders subject, HTML and text; no test send of a version | 3.8 |
+| | Preview data | ✅ preview variables (JSON) in the console | 1.4 |
+
+### 2.4 Campaign management (Blueprint B §6.3)
+
+| Requirement (source) | Prototype | Work package |
+|----------------------|-----------|--------------|
+| Contact imports | ✅ API import, up to 10,000 per call, upsert by email; console paste import · ⬜ CSV file upload with column mapping | 3.1 |
+| Audience groups | ✅ audiences | 3.1 |
+| Segmentation | ✅ conditions on built-in fields and custom `data.*` (eq, neq, contains, exists, not_exists, gt, lt) | 3.2 |
+| Campaign scheduling | ✅ `scheduled_at` on send; cancel | 3.2 |
+| A/B testing | ⬜ | 3.6 |
+| Campaign throttling | ⬜ fan-out queues every email at once; no send-rate setting | 3.6 |
+| Unsubscribe management | ✅ RFC 8058 one-click, `List-Unsubscribe`, footer link, confirmation page · ⬜ preference centre | 3.2 |
+| Suppression lists | ✅ shared with transactional; bounces, complaints, unsubscribes, manual | 3.2 |
+| Campaign performance reporting | 🟡 per-broadcast counts by event type · ⬜ rates, link-level clicks, A/B results, export | 3.6 |
+
+**Safeguard requirement (source):** *"Do not let campaign sending bypass the transactional delivery safeguards."*
+✅ In the prototype every broadcast email passes through the same `prepareEmail` pipeline: verified-domain check,
+content screening, suppression and quota reservation. The production build keeps one shared safeguard pipeline for
+both streams while separating their queues and routes (§2.2).
+
+### 2.5 Automation engine (Blueprint B §6.4)
+
+An **event-driven workflow engine**. Source examples, and how each is expressed:
+
+| Example (source) | Trigger | Steps |
+|------------------|---------|-------|
+| User registers → send welcome email | `POST /v1/events {"name":"user.registered"}` or contact created | send `welcome` |
+| Payment succeeds → send receipt | event `payment.succeeded` | send `receipt` (data from the event) |
+| Subscription expires → send reminder | event `subscription.expired` (or scheduled ahead of expiry) | send `reminder` |
+| User abandons onboarding → send follow-up | event `onboarding.started` | wait 2d → **condition: no `onboarding.completed` event since the run started** → send `follow-up` |
+| Security alert generated → send notification | event `security.alert` (from OPALAVA or the customer's app) | send `security-notification` (transactional stream) |
+
+Required capabilities (source: *"delays, conditions, retries, rate limits, cancellation and execution history"*):
+
+| Capability | Prototype | Work package |
+|------------|-----------|--------------|
+| Delays | ✅ `wait` steps (seconds, `30m`, `2h`, `3d`) | 3.3 |
+| Conditions | 🟡 conditions on the run's data only; forward jumps. ⬜ conditions on **later events** (needed for "abandons onboarding"), goal exits | 3.7 |
+| Retries | ⬜ a failing step marks the whole run `failed` | 3.7 |
+| Rate limits | ⬜ | 3.7 |
+| Cancellation | 🟡 disabling an automation cancels its runs at their next step · ⬜ cancel one run; cancel by event (for example `onboarding.completed` cancels the follow-up) | 3.7 |
+| Execution history | 🟡 run status and current step · ⬜ per-step history with timestamps, the emails produced and errors | 3.7 |
+
+### 2.6 Inbound email (Blueprint B §6.5)
+
+*"This is a valuable later differentiator."* Customers can:
+
+| Capability (source) | Design | Work package |
+|---------------------|--------|--------------|
+| Receive emails on configured domains | Customer adds an inbound domain or subdomain; EIP verifies the MX record pointing to the inbound edge | 5.3, `N-05` |
+| Route incoming messages to webhooks | Routing rules (recipient pattern → webhook endpoint), signed like outbound webhooks, retried | 5.3 |
+| Parse message headers | Full header set in the payload | 5.3 |
+| Extract attachments | Attachments stored in object storage, delivered as signed URLs | 5.3, `I-03` |
+| Identify sender and recipient | Envelope and header sender/recipient, with SPF/DKIM/DMARC results for the sender | 5.3 |
+| Create support tickets from incoming emails | Connectors to helpdesk systems | 5.3, `D-17` |
+| Process replies to campaigns or applications | Reply-to addresses that encode the original message id, matched back to the outbound email and contact | 5.3 |
+
+**Boundary requirement (source):** *"Inbound mail should have a separate receiving pipeline and security boundary
+from outbound mail."* `inbound-service` runs on its own hosts and network segment. It has no access to outbound
+credentials, DKIM keys or sending queues, and it talks to the rest of EIP only through events and object storage.
+It applies its own malware and spam screening before anything reaches a customer webhook. It is the second
+extraction under ADR-003.
+
+### 2.7 Analytics and observability (Blueprint B §6.6)
+
+Message-level visibility for every message:
+
+| Visibility (source) | Kind | Prototype |
+|---------------------|------|-----------|
+| Accepted | State | 🟡 merged into `queued` (§3.4) |
+| Queued | State | ✅ |
+| Sent | State | ✅ (relay acceptance) |
+| Delivered | State | ✅ (recipient server acceptance) |
+| Deferred | State | ✅ |
+| Bounced | State / event | ✅ |
+| Complained | Event | ✅ via SES feedback · ⬜ own-MTA feedback loops |
+| Opened | Tracking signal | ✅ |
+| Clicked | Tracking signal | ✅ |
+| Suppressed | State | ✅ |
+
+**Signal-quality requirement (source):** *"Opens and clicks are tracking signals, not proof that a human read or
+interacted with an email. Privacy features and security scanners can distort those measurements."* So:
+
+- The console and API label opens and clicks as **signals**, never as "read" or "engaged".
+- Events record the user agent and timing. WP 4.1 adds classification of machine opens (mail privacy proxies,
+  image caches) and scanner clicks (clicks within seconds of delivery, security-gateway user agents), and reports
+  them separately from the raw counts.
+- No automation or suppression decision relies on opens alone.
 
 ## 3. Architecture
 
@@ -597,10 +771,67 @@ Compose install instead of DEPLOYPRO, and built-in abuse rules instead of OPALAV
 Group applications (OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand) become the first tenants: each gets a EIP account,
 verifies its sending domain, and swaps its current email provider for the EIP API or SMTP relay.
 
-## 5. Security and abuse prevention (OPALAVA)
+## 5. Security architecture and abuse prevention (OPALAVA)
 
-A commercial email platform is a target: attackers want its reputation to send spam and phishing. Each threat below
-has a control in EIP and a role for OPALAVA.
+Source: [Blueprint B §7](./source/B-blueprint.md#7-security-architecture--opalava-integration) and Brief A §3.
+*"I would make security one of the defining characteristics of this product."* EIP holds API credentials, domain
+identities, customer data, message content, attachments and potentially sensitive business communications, so it
+needs **multiple independent security layers**.
+
+### 5.1 Security responsibility model (Blueprint B §7.1)
+
+| Security layer | Implementation (source) | Prototype | Gap and work package |
+|----------------|-------------------------|-----------|----------------------|
+| Application security | Authentication, authorization and input validation | 🟡 API-key authentication; per-key permissions (full / sending-only / domain-scoped); input validation on addresses, headers (no CRLF), attachments, dates | Users, RBAC, MFA (WP 2.8) |
+| API security | API scopes, rate limits and request signing | 🟡 two scopes plus domain restriction; per-key token-bucket rate limits | Fine-grained scopes; optional HMAC request signing for API clients (WP 2.12) |
+| Data security | Encryption at rest and in transit | ⬜ the HTTP server speaks plain HTTP (TLS expected from a proxy); the database is unencrypted, including message bodies and attachments | TLS everywhere, encrypted storage and backups (WP 1.7, `S-09`) |
+| Secret security | Encrypted provider credentials and key rotation | ⬜ DKIM private keys and webhook signing secrets are stored in plain text in the database; provider credentials come from environment variables | Envelope encryption with keys in KMS/the secret store; rotation for DKIM (WP 4.6), webhook secrets and provider credentials (WP 1.7, `S-08`, `S-09`) |
+| Tenant isolation | Organization-level access boundaries | 🟡 every query is scoped by `account_id` in application code | Organisations (WP 2.8); Postgres row-level security as a second barrier (WP 1.7) |
+| Delivery security | Sender verification and abuse prevention | ✅ DKIM/SPF domain verification before sending; content screening; auto-suspend | Per-stream containment (WP 2.11) |
+| Infrastructure security | Hardened hosts, firewalls and network isolation | ⬜ (deployment not built) | Hardening baseline via DeployPro (`I-08`) |
+| Threat intelligence | OPALAVA monitoring and enforcement | 🟡 signed security-event stream to OPALAVA | OPALAVA Email Security Intelligence (§5.2, WP 4.4) |
+| Audit security | Immutable security and administrative event records | 🟡 `security_events` table, which can be modified | Append-only, tamper-evident audit log (hash chain; write-once storage) covering security **and** administrative actions (WP 4.10, `I-09`) |
+
+### 5.2 OPALAVA Email Security Intelligence (Blueprint B §7.2)
+
+A dedicated integration named **OPALAVA Email Security Intelligence**: *"an application-specific security
+integration, not a replacement for OPALAVA's central security platform."*
+
+```
+                              OPALAVA
+          Central threat intelligence and security enforcement
+                                  ↓
+  API protection                            Abuse intelligence
+  Credential abuse and anomalous access     Spam and suspicious sending patterns
+
+  Threat detection                          Response control
+  Malicious URLs and attachments            Account suspension and containment
+                                  ↓
+                   Email Platform Enforcement Layer
+               Allow · Rate-limit · Quarantine · Block · Alert
+```
+
+| OPALAVA capability (source) | Signals EIP sends | Prototype |
+|-----------------------------|-------------------|-----------|
+| **API protection**: credential abuse and anomalous access | Failed authentications per IP, key use per IP/ASN/country, new-location key use, key creation and revocation | 🟡 `auth.credential_stuffing`, `api_key.created`, `api_key.revoked` |
+| **Abuse intelligence**: spam and suspicious sending patterns | Volume against baseline, bounce and complaint rates, recipient-domain spread, new-domain sending, campaign content fingerprints | 🟡 volume, bounce and complaint thresholds (built in, not yet OPALAVA-driven) |
+| **Threat detection**: malicious URLs and attachments | Link hosts and URLs, attachment hashes and types | 🟡 static link blocklist, executable/macro blocking, bare-IP link reports |
+| **Response control**: account suspension and containment | — (OPALAVA sends decisions back) | 🟡 built-in auto-suspend only; no inbound decision API (`C-08`) |
+
+**Email Platform Enforcement Layer.** EIP executes five actions, either from its own rules or on OPALAVA's
+instruction (`C-08`). Every action is recorded in the immutable audit log (§5.1):
+
+| Action (source) | Meaning in EIP | Scope it can target | Prototype |
+|-----------------|----------------|---------------------|-----------|
+| **Allow** | Continue normally; may carry a risk score for later decisions | Message, key, tenant | ✅ (default) |
+| **Rate-limit** | Lower the sending or API rate below the plan limit, temporarily | Key, tenant, stream, domain | ⬜ (only static plan limits) |
+| **Quarantine** | Hold messages for review without sending or dropping them; release or purge them | Message, campaign, stream, tenant | 🟡 account-level only: a suspended account's queued mail is held; admins can reinstate or purge |
+| **Block** | Reject the request or message, or suspend the tenant or key | Message, key, domain, tenant | 🟡 rejects blocked attachments/links; suspends accounts · ⬜ block a single key or domain |
+| **Alert** | Notify operators, OPALAVA and, where relevant, the customer | Any | 🟡 security events forwarded to OPALAVA · ⬜ customer notifications, operator paging |
+
+### 5.3 Threat controls (Brief A §3)
+
+Each threat named in Brief A has a control in EIP and a role for OPALAVA.
 
 | Threat | EIP control | Status | OPALAVA role |
 |--------|-------------------|--------|--------------|
@@ -699,6 +930,7 @@ them on the target stack, carrying over the prototype's tests.
 | 1.4 | Templates with versions and preview; React Email engine | `D-04` |
 | 1.5 | SES adapter in production mode; SNS feedback endpoint | `A-01`, `A-02`, `S-01`, `S-02` |
 | 1.6 | First internal tenant (one group application) live on EIP | `B-03` |
+| 1.7 | **Security baseline (§5.1):** TLS for every endpoint; encryption at rest for the database, backups and object storage; envelope encryption for DKIM private keys and webhook secrets; Postgres row-level security by tenant; input validation retained from the prototype | `S-09`, `I-08` |
 
 **Acceptance:** an email sent through the API from a verified domain arrives in Gmail and Outlook inboxes with SPF, DKIM
 and DMARC all `pass`. A hard bounce from SES suppresses the address within one minute. All prototype tests for these
@@ -713,12 +945,18 @@ features are ported and green.
 | 2.2 | Scheduled sending, reschedule and cancel | 2.1 |
 | 2.3 | Signed webhooks with retries, delivery log and manual replay | 2.1 |
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
-| 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
+| 2.5 | Next.js console organised into the **six workspaces** of §2.1 (Sending, Templates, Audience, Automation, Analytics, Developers); email log and event timeline; search by recipient, tag, status | 0.1, `D-15` |
 | 2.6 | **Transport abstraction and second provider:** implement the `EmailTransport` interface (§3.7: `send`, `verify`, `getCapabilities`, `getUsage?`) for SES and a Postmark (or other) adapter; normalise results into the event model; **stage-aware retry and failover with the duplicate rule** (fixes the prototype defect in §3.5); `delivery_uncertain` state and reconciliation | `A-03`, `S-03` |
 | 2.8 | **Identity & Access:** organisations, users, invitations, RBAC roles (owner, admin, developer, billing, read-only), console login (built-in, or BAUTA SSO via `C-04`), MFA, audit log of user actions | `D-12` |
 | 2.7 | **Resend compatibility, Layer A:** `/api/resend/v1` namespace per §3.6 (send, retrieve, batch, schedule, cancel, domains, API keys, templates, webhooks, idempotency, error shapes), translating into the internal message model; formal compatibility test suite against the official SDKs | `D-10`, `L-05`, `A-09` |
 | 2.9 | **SDKs (Layer B):** OpenAPI spec; `@<brand>/sdk` for Node.js/TypeScript first, then Python, PHP, Go, Ruby, Java, .NET, Rust; compatibility adapter guide for official Resend SDKs | `D-10`, `D-13` |
+| 2.11 | **Transactional/marketing isolation (§2.2):** message streams with separate queues, worker pools, routes/IP pools, reputation tracking, quotas and containment; tracking off for authentication email | 2.1, `D-14` |
+| 2.12 | **API security (§5.1):** fine-grained API scopes; optional HMAC request signing; API key expiry and rotation reminders | 2.8 |
 | 2.10 | **Migration toolkit (Layer C):** key, domain, template and history import; env-var conversion; framework examples; validation and test sending | 2.7, `A-09` |
+
+**Acceptance (isolation):** while a 500,000-recipient broadcast is sending, and again while the marketing stream is
+paused by containment, password-reset emails keep their normal p95 time from API acceptance to provider handoff
+(under 10 seconds).
 
 **Acceptance (duplicate rule):** fault-injection tests cut the connection at each SMTP stage (connect, auth, `MAIL FROM`,
 `RCPT TO`, `DATA`, after the body, before the final reply). Only the pre-body stages trigger failover, and no test
@@ -741,7 +979,10 @@ delivered at least once with valid signatures. Load test: sustained 100 emails/s
 | 3.2 | Segments; broadcast composer; scheduling; one-click unsubscribe; preference centre | `L-02` |
 | 3.3 | Automation engine (event and contact triggers; send/wait/condition), visual builder in console | 2.1 |
 | 3.4 | Double opt-in and hosted signup forms | `L-02` |
-| 3.5 | Visual (drag-and-drop) email builder in Template Studio | `D-04` |
+| 3.5 | **Template Studio visual builder (§2.3):** drag-and-drop components; headers, footers and buttons; responsive layouts; image and attachment support | `D-04`, `I-03` |
+| 3.6 | **Campaign completion (§2.4):** A/B testing; campaign throttling (send rate per campaign); CSV upload with column mapping; campaign performance reporting (rates, link-level clicks, A/B results, export) | 3.2 |
+| 3.7 | **Automation completion (§2.5):** conditions on later events and goal exits; step retries; rate limits; cancellation of a single run and cancellation by event; per-step execution history | 3.3 |
+| 3.8 | **Template Studio developer builder (§2.3):** HTML and CSS editing with CSS inlining; test rendering and test sends of any version; preview across email clients | 1.4, `D-16` |
 
 **Acceptance:** a 50,000-contact broadcast to a segment completes within 30 minutes, honours suppressions and
 unsubscribes, and reports per-broadcast stats. A welcome sequence triggered by `POST /v1/events` sends its steps on
@@ -752,12 +993,13 @@ schedule.
 
 | WP | Work | Depends on |
 |----|------|-----------|
-| 4.1 | ClickHouse event pipeline; analytics by mailbox provider, domain, tag, campaign | `I-05` |
+| 4.1 | ClickHouse event pipeline; analytics by mailbox provider, domain, tag, campaign; **open/click signal quality** (machine opens and scanner clicks classified and reported separately, §2.7) | `I-05` |
 | 4.2 | Google Postmaster Tools and Microsoft SNDS ingestion; DMARC aggregate (RUA) report parsing | `A-05`, `A-06`, `N-04` |
 | 4.3 | **Transport selection engine:** a router that evaluates all eight inputs of §3.7 (customer policy, availability, message type and permitted route, domain/IP reputation, capacity and throttling, geographic/regulatory requirements, cost policy, delivery history), with an explainable decision log per message | 2.6, 4.1, 4.2, `D-14` |
-| 4.4 | OPALAVA integration: event ingest live, action API (suspend/reinstate/block key), threat-intel URL checks | `C-07`–`C-09` |
+| 4.4 | **OPALAVA Email Security Intelligence (§5.2):** API protection, abuse intelligence, threat detection and response-control signals to OPALAVA; the **Email Platform Enforcement Layer** with all five actions (Allow, Rate-limit, Quarantine, Block, Alert) at message, key, domain, campaign, stream and tenant scope; OPALAVA decision API | `C-07`–`C-09` |
 | 4.5 | Abuse review console for operators; tenant risk score | 4.4 |
 | 4.6 | DKIM key rotation | 1.2 |
+| 4.10 | **Immutable audit log (§5.1):** append-only, hash-chained record of security and administrative actions (user, key, domain, plan, enforcement, admin operations), exported to write-once storage | `I-09` |
 | 4.8 | **Customer-managed delivery mode:** tenants add their own provider or SMTP credentials (encrypted at rest), verified on save, routed through the same pipeline with the same suppression, abuse and event normalisation | 2.6, `S-08` |
 | 4.7 | **Self-hosted edition v1:** single-tenant profile, licence files, signed images, DeployPro install/upgrade manifest, admin setup wizard | `D-09`, `C-10`, `I-07` |
 
@@ -773,7 +1015,7 @@ send mail in under one hour, and upgrade it to the next release without data los
 |----|------|-----------|
 | 5.1 | **Dedicated outbound MTA layer, initially Postfix,** on Hetzner with port 25 egress, PTR records and TLS, behind the `EmailTransport` interface; per-tenant sending policies; queue management; SMTP feedback (delivery-log) handling | `I-04`, `A-08` |
 | 5.2 | Dedicated sending IP management (pools, per-IP transports), IP warm-up controls, rate limiting by recipient provider, reputation monitoring, abuse containment (tenant quarantine to an isolated pool), per §3.7 | 5.1 |
-| 5.3 | Inbound: bounce (DSN) and ARF feedback-loop processing on `bounces.*`; inbound email routing to webhooks | 5.1, `N-05` |
+| 5.3 | **Inbound Email Engine (§2.6):** bounce (DSN) and ARF feedback-loop processing on `bounces.*`; customer inbound on configured domains; routing to webhooks; header parsing; attachment extraction; sender/recipient identification with authentication results; support-ticket creation; reply processing for campaigns and applications; a **separate receiving pipeline and security boundary** | 5.1, `N-05`, `D-17` |
 | 5.4 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | `C-06`, `B-04`, `B-06` |
 | 5.5 | Gradual volume migration SES → own MTA by tenant and message type, gated by the ADR-001 criteria | 5.1–5.3 |
 
@@ -840,11 +1082,11 @@ Tracked as `D-*` rows in the register. The most blocking:
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through §5, *"Hybrid email delivery
-infrastructure"*.
+Brief A has been received in full (§1–9). Blueprint B has been received through §7.2, *"OPALAVA integration"*,
+including its diagram.
 Additions still expected:
 
-- [ ] **Blueprint B sections after §5**
+- [ ] **Blueprint B: the rest of §7.2, if any, and the sections after it**
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -853,6 +1095,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.8: Blueprint B §6–7.2 added verbatim to `source/` and integrated. New §2.1–2.7: the six console workspaces, transactional email (with the stream-isolation design), Template Studio (visual and developer builders), campaign management, automation engine (examples expressed as workflows), inbound email (separate pipeline and boundary), analytics (with the opens/clicks signal caveat). Each source item has a status and a work package. §5 restructured: 5.1 security responsibility model (nine layers checked against the prototype), 5.2 OPALAVA Email Security Intelligence with the five-action enforcement layer, 5.3 threat controls. Recorded prototype gaps: no transactional/marketing isolation; DKIM keys and webhook secrets in plain text; mutable audit records. WPs 1.7, 2.11, 2.12, 3.6–3.8, 4.10 added; WPs 2.5, 3.5, 4.1, 4.4, 5.3 expanded; register `D-15`–`D-17`, `S-09`, `I-08`, `I-09`. |
 | 2026-12-17 | v0.7: Blueprint B §5 added verbatim to `source/` and folded in as §3.7: the transport abstraction, the provider architecture diagram (SES, Postmark/others, own SMTP cluster, customer SMTP), the `EmailTransport` interface compared with the prototype, the eight router inputs, a stage-by-stage table for the duplicate rule, the three delivery modes, and the 11 Postfix MTA capabilities. Recorded a prototype defect that breaks the duplicate rule (§3.5). WPs 2.6, 4.3, 5.1 and 5.2 rewritten, WP 4.8 added, Phase 2 fault-injection acceptance added; register `D-14`, `S-08`; the stack row now says Postfix initially. |
 | 2026-12-17 | v0.6: correction after product-owner feedback ("stop summarising and leaving behind important details"). Both source documents are now kept verbatim in `docs/source/` as the authoritative record; the plan links to them. Fixed the §3.4 lifecycle: "Update analytics" and "Send webhook" are parallel branches after "Record delivery events", not sequential steps. Added the omitted developer-migration example, its "illustrative SDK design" note and the "no redesign" advantage to §3.6. Input rule 1 now requires verbatim transcription before folding. |
 | 2026-12-17 | v0.5: Blueprint B §3.2–4 added: ADR-004 control/data plane separation (§3.2), NestJS modular monolith with 17 named modules mapped to prototype code (§3.3), message lifecycle, state definitions and engineering requirements with a prototype gap check (§3.4: idempotency race, no jitter, no DLQ replay), Resend compatibility in three layers (§3.6) with `/api/resend/v1`, eight SDKs and a migration toolkit; WP 2.1/2.7/2.9 revised, WP 2.10 added; register `A-09`, `D-13`. |
