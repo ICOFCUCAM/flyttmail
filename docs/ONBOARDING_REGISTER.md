@@ -19,8 +19,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 12 | 0 |
-| A — Accounts and access | 8 | 0 |
+| D — Decisions | 13 | 0 |
+| A — Accounts and access | 9 | 0 |
 | S — Secrets and credentials | 7 | 0 |
 | I — Infrastructure | 7 | 0 |
 | N — DNS and domains | 5 | 0 |
@@ -34,7 +34,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| D-01 | Confirm target stack (NestJS, Next.js, Postgres via BAUTA, Redis + BullMQ, React Email, ClickHouse later), or keep the prototype stack for Phase 1 | Decides whether Phase 1 is a port or a continuation | Phase 0 | PO | Open | Recommendation in plan §6 |
+| D-01 | Confirm target stack (NestJS, Next.js, Postgres via BAUTA, Redis + BullMQ, React Email, ClickHouse later), or keep the prototype stack for Phase 1 | Decides whether Phase 1 is a port or a continuation | Phase 0 | PO | Open | Blueprint B §3.3 recommends a NestJS modular monolith for the first production release (plan §3.3) |
 | D-02 | Repository layout: monorepo in `flyttmail` (apps + packages), or separate repos | CI, deploys, code sharing | Phase 0 | PO | Open | |
 | D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | Open | Kept open until `L-06` and `B-07` clear; internal designation "EIP"; proposed tagline "The communication infrastructure for modern software" |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
@@ -45,7 +45,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Plan §6.1 |
 | D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Replaces the earlier "Postgres through BAUTA" assumption |
 | D-12 | RBAC role model and console login: roles (proposed: owner, admin, developer, billing, read-only); built-in login with MFA, BAUTA SSO, or both | Identity & Access (WP 2.8) | Phase 2 | PO | Open | |
-| D-10 | Resend-compatible mode scope: endpoints (emails, batch, domains, API keys, audiences/contacts, broadcasts), which official SDKs and version ranges to support | WP 2.7 | Phase 2 | PO | Open | Recommended: Node.js SDK first, emails + batch + domains |
+| D-10 | Resend compatibility scope: which official Resend SDKs and version ranges the compatibility suite certifies | WP 2.7 | Phase 2 | PO | Open | Endpoint list fixed by Blueprint B §4 (plan §3.6); recommended first: the Node.js SDK |
+| D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names depend on `D-03` |
 
 ## A — Accounts and access
 
@@ -58,6 +59,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | A-05 | Google Postmaster Tools, with the platform's sending domains verified | Gmail reputation monitoring | Phase 4 | PO | Open | |
 | A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
 | A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
+| A-09 | A Resend account (test plan is enough) with a verified test domain | Reference side of the compatibility test suite (record real Resend behaviour); testing the migration toolkit | Phase 2 | PO | Open | Test use only; key stored per `D-06` |
 | A-08 | Hetzner port 25 egress unblock request for MTA servers | Own SMTP delivery | Phase 5 | PO | Open | Blocked by default on new cloud servers; request early |
 
 ## S — Secrets and credentials

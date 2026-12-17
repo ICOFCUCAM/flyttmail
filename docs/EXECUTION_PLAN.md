@@ -1,11 +1,11 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.4 (2026-12-17).
+> **Status:** Living document, v0.5 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
 > **Sources:** Brief A, *"Proprietary email infrastructure"* (§1–9); Blueprint B, *"Proprietary Email
-> Infrastructure Platform — Architecture & Product Blueprint"* (§1–3.1 so far).
+> Infrastructure Platform — Architecture & Product Blueprint"* (§1–4 so far).
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
 > A work item can start only when its register dependencies are marked **Ready**.
@@ -239,7 +239,116 @@ Do **not** start with 12 microservices. Build one modular backend in which each 
 | Security | Content screening, abuse detection, auto-suspend, OPALAVA forwarding | `src/services/security.ts` |
 | Admin / tenant ops | Provisioning, plans, suspension review, security events | `src/routes/admin.ts` |
 
-### 3.2 Delivery routing rules
+### 3.2 Architectural decision ADR-004: separate control plane and data plane
+
+This is one of the most important architectural decisions.
+
+| Control plane: *manages* | Data plane: *processes* |
+|--------------------------|-------------------------|
+| Organisations and users | Email submissions |
+| Subscription plans and billing | Message rendering |
+| Domains and verification | Queue management |
+| API key creation and revocation | SMTP delivery |
+| Sending quotas | Delivery retries |
+| Provider configuration | Webhook generation |
+| Security policies | Bounce and complaint events |
+| Deployment configuration | Inbound email processing |
+| Customer administration | |
+
+**Why:** a campaign of one million emails must not make the dashboard slow, and an analytics failure must not make
+the sending engine lose messages.
+
+**Rules that follow from it:**
+
+- The data plane reads control-plane configuration (keys, domains, quotas, policies) through a cached, read-only
+  interface. It keeps sending with the last known configuration if the control plane is briefly unavailable.
+- The data plane never writes control-plane tables. Usage counters and events flow back as events.
+- Separate scaling and failure domains: API pods, send workers, campaign fan-out workers and analytics consumers are
+  separate processes with separate queues, so one cannot starve another.
+- Analytics is a *consumer* of delivery events. It is never in the send path.
+- **Self-hosted:** both planes run in one installation at first, and can be separated later without code changes
+  (roles chosen by configuration, as in the prototype's `ROLE=api|worker`).
+
+### 3.3 Core service design: NestJS modular monolith
+
+The first production release is a **NestJS modular monolith**: one deployable backend containing the modules below,
+plus separate worker processes for long-running work. Extract the **delivery, analytics and campaign workers** into
+independent services as workload requires (ADR-003).
+
+| Module | Internal name | Plane | System (§3.1) | Prototype source to port |
+|--------|---------------|-------|---------------|--------------------------|
+| Tenant management | `tenant-service` | Control | 1 | `src/auth.ts` (`createAccount`), `src/routes/admin.ts` |
+| Authentication | `identity-service` | Control | 1 | `src/auth.ts` (API keys); users/RBAC are new (WP 2.8) |
+| API | `email-api` | Data (edge) | 1 | `src/routes/emails.ts`, `platform.ts`, `content.ts` |
+| Domain management | `domain-service` | Control | 1, 9 | `src/services/domains.ts` |
+| Rendering | `rendering-service` | Data | 2, 5 | `src/services/templates.ts` (render), MIME/DKIM build in `src/worker.ts` |
+| Message processing | `message-service` | Data | 2 | `src/services/emails.ts` |
+| Delivery | `delivery-service` | Data | 3 | `src/services/providers.ts`, `processEmail` in `src/worker.ts` |
+| Queue processing | `queue-service` | Data | 4 | `src/worker.ts` (claiming, backoff) → BullMQ |
+| Templates | `template-service` | Control | 5 | `src/services/templates.ts` (CRUD, versions) |
+| Campaigns | `campaign-service` | Data (fan-out) | 7 | `src/services/broadcasts.ts` |
+| Contacts | `contact-service` | Control | 6 | `src/services/contacts.ts`, `segments.ts` |
+| Automation | `automation-service` | Data | 8 | `src/services/automations.ts` |
+| Webhooks | `webhook-service` | Data | 12 | `src/services/events.ts`, `processWebhooks` in `src/worker.ts` |
+| Analytics | `analytics-service` | Data (consumer) | 10 | `/v1/analytics` in `src/routes/platform.ts` |
+| Billing | `billing-service` | Control | — | New (`B-02`) |
+| Inbound email | `inbound-service` | Data | 11 | New; reuse the relay's MIME parsing |
+| Security | `security-service` | Both | security | `src/services/security.ts`, `src/services/sns.ts` |
+
+### 3.4 Message lifecycle
+
+Every outgoing message follows one controlled lifecycle:
+
+```
+Application submits email
+  → API authentication
+  → Validate tenant and domain
+  → Check quotas and abuse policy
+  → Idempotency check
+  → Persist message            ← request is acknowledged (202) only after this step
+  → Queue message
+  → Render and sign email
+  → Select delivery provider
+  → SMTP or provider delivery
+  → Receive provider response
+  → Record delivery events
+  → Update analytics
+  → Send webhook
+  → Customer application
+```
+
+**Message states**, defined so that a state never claims more than the evidence shows:
+
+| State | Meaning | Evidence |
+|-------|---------|----------|
+| `accepted` | Request validated and persisted; the API returned 202 | Database commit |
+| `queued` / `scheduled` | Waiting for a worker / for its send time | Queue entry |
+| `sending` | Claimed by a delivery worker | Worker lock |
+| `deferred` | Temporary failure; a retry is scheduled | 4xx or provider unavailable |
+| `sent` | Accepted by a **relay provider** (SES, another relay) | Provider 250 / API success |
+| `delivered` | Accepted by the **recipient's mail server** | SES `Delivery` notification, or a 250 from the recipient MX on our own MTA |
+| `bounced` | Permanently rejected | 5xx, or SES `Bounce` (Permanent) |
+| `complained` | Recipient marked it as spam | SES `Complaint`, or ARF feedback loop |
+| `failed` | Retries exhausted; moved to the dead-letter queue | Attempt limit reached |
+| `suppressed` / `canceled` | Not sent: suppression list, or canceled by the customer | — |
+
+**Never label an email delivered merely because an SMTP provider accepted it.** A relay's 250 means `sent`. Even
+`delivered` means only that the recipient's server accepted the message: EIP never claims *inbox* placement, which is
+only measured (seed-list tests, Postmaster data).
+
+**Engineering requirements**, checked against the prototype:
+
+| Requirement | Prototype | Production build |
+|-------------|-----------|------------------|
+| Persist before acknowledging accepted requests | ✅ The insert commits before 202 | Keep |
+| Idempotency keys prevent duplicates | 🟡 Check-then-insert with a unique index: two *concurrent* requests with the same key make the second fail with 500 instead of returning the first | Insert-or-return on unique conflict; store the request hash and reject the same key reused with a different body (409) |
+| Transactional outbox for reliable event publishing | 🟡 Status changes, events and webhook rows commit in one database transaction (an implicit outbox), but there is no external broker yet | Explicit `outbox` table, written in the same transaction and relayed to BullMQ/ClickHouse |
+| Exponential backoff **with jitter** | 🟡 Fixed schedule (1m, 5m, 15m, 1h, 3h, 6h, 12h, 24h), no jitter | Exponential backoff with full jitter, per-provider and per-recipient-domain throttling |
+| Dead-letter queues for exhausted retries | 🟡 Exhausted emails and webhooks get status `failed`, with no replay tool | BullMQ dead-letter queues, an operator replay tool, and alerts |
+| Distinct states (accepted, queued, sent, delivered, bounced, deferred) | 🟡 Has queued, scheduled, sending, deferred, sent, delivered, bounced, failed, suppressed, canceled; `accepted` is merged into `queued`, and complaints are events only | The full state table above |
+| Never "delivered" on relay acceptance | ✅ SES/relay acceptance is `sent`; `delivered` only after an SES Delivery notification or a recipient-MX 250 | Keep |
+
+### 3.5 Delivery routing rules
 
 - Providers are tried **in order** (`DELIVERY_PROVIDERS=ses,smtp,mx`). The chain moves to the next provider only when
   a provider is *unavailable* (connection or auth failure, or a 4xx at connect). It never moves on after a recipient
@@ -250,6 +359,50 @@ Do **not** start with 12 microservices. Build one modular backend in which each 
 - Bcc recipients travel only in the SMTP envelope, never as a header.
 - Return-Path uses VERP (`bounce+<email_id>@bounces.<customer-domain>`), so asynchronous bounces from the own MTA can
   be matched to a message.
+
+### 3.6 Resend compatibility architecture (Blueprint B §4)
+
+This is one of the strongest selling points: developers migrate without rebuilding their applications. There are
+three compatibility layers. The compatibility layer **translates** requests into EIP's internal message model; it
+does not duplicate the email engine.
+
+**Layer A: API compatibility.** A dedicated namespace, `/api/resend/v1`.
+
+| Capability | Compatibility target | Notes |
+|------------|----------------------|-------|
+| Send email | Yes | The prototype's `/v1/emails` body already uses the same field names |
+| Retrieve email | Yes | |
+| Batch email | Yes | |
+| Schedule email | Yes | |
+| Cancel scheduled email | Where supported | |
+| Manage domains | Yes | DNS records returned in Resend's shape |
+| Manage API keys | Platform-native equivalent | EIP's permission model (full, sending-only, domain-scoped) mapped onto it |
+| Manage templates | Yes | |
+| Webhooks | Yes | Event names and payloads mapped; signature scheme documented |
+| Idempotency | Yes | `Idempotency-Key` header |
+| Error responses | Compatible response structure | |
+
+**Layer B: SDK compatibility.**
+
+- EIP's own SDKs: `@<brand>/sdk` (Node.js/TypeScript), Python, PHP, Go, Ruby, Java, .NET and Rust, generated from one
+  OpenAPI specification and released in that order unless `D-13` decides otherwise.
+- A compatibility adapter: applications using the official Resend SDK point it at `/api/resend/v1`, where the SDK
+  supports a configurable base URL.
+- **No "drop-in compatible" claim until a formal compatibility test suite passes.** The suite runs each supported
+  official Resend SDK version against both Resend (reference, `A-09`) and EIP and compares behaviour. It runs in CI.
+
+**Layer C: migration toolkit.**
+
+- API key migration (issue EIP keys mapped to the customer's existing key names and permissions)
+- Domain configuration import (domains, plus the DNS changes needed for EIP's DKIM/SPF)
+- Template import
+- Sending-history import, where the data is available through Resend's API
+- Environment variable conversion (for example `RESEND_API_KEY` → EIP key and base URL)
+- Code examples for common frameworks (Next.js, Express, NestJS, Laravel, Django, Rails, Spring, ASP.NET)
+- Migration validation and test sending (a checklist that sends a test through every migrated domain and template)
+
+The toolkit reads from the customer's Resend account with **their** read-only key, supplied by them for that
+migration only and never stored after the import.
 
 ## 4. Ecosystem integration
 
@@ -379,18 +532,22 @@ features are ported and green.
 
 | WP | Work | Depends on |
 |----|------|-----------|
-| 2.1 | BullMQ queues (send, webhook, scheduled); retries with backoff; dead-letter handling | `I-02` |
+| 2.1 | BullMQ queues (send, webhook, scheduled, campaign fan-out); exponential backoff with jitter; dead-letter queues with replay; transactional outbox; message states and engineering requirements of §3.4; control/data plane split of §3.2 | `I-02` |
 | 2.2 | Scheduled sending, reschedule and cancel | 2.1 |
 | 2.3 | Signed webhooks with retries, delivery log and manual replay | 2.1 |
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
 | 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
 | 2.6 | Fallback relay provider in the failover chain | `A-03`, `S-03` |
 | 2.8 | **Identity & Access:** organisations, users, invitations, RBAC roles (owner, admin, developer, billing, read-only), console login (built-in, or BAUTA SSO via `C-04`), MFA, audit log of user actions | `D-12` |
-| 2.9 | **SDKs:** Node.js/TypeScript first, then Python, PHP, Go; generated from an OpenAPI spec | `D-10` |
-| 2.7 | **Resend-compatible API mode:** unversioned `/emails`, `/emails/batch`, `/emails/:id`, `/domains`, `/api-keys`, then audiences/contacts/broadcasts; Resend response and error shapes; test suite that runs the official Resend SDKs against EIP | `D-10`, `L-05` |
+| 2.7 | **Resend compatibility, Layer A:** `/api/resend/v1` namespace per §3.6 (send, retrieve, batch, schedule, cancel, domains, API keys, templates, webhooks, idempotency, error shapes), translating into the internal message model; formal compatibility test suite against the official SDKs | `D-10`, `L-05`, `A-09` |
+| 2.9 | **SDKs (Layer B):** OpenAPI spec; `@<brand>/sdk` for Node.js/TypeScript first, then Python, PHP, Go, Ruby, Java, .NET, Rust; compatibility adapter guide for official Resend SDKs | `D-10`, `D-13` |
+| 2.10 | **Migration toolkit (Layer C):** key, domain, template and history import; env-var conversion; framework examples; validation and test sending | 2.7, `A-09` |
 
-**Acceptance:** an application using the official Resend Node.js SDK sends, batches, schedules and retrieves emails
-through EIP by changing only the base URL and the API key. Killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
+**Acceptance:** the formal compatibility test suite passes for every Resend SDK version listed in `D-10`; only then
+may marketing say "drop-in compatible". An application using the official Resend Node.js SDK sends, batches,
+schedules and retrieves emails through `/api/resend/v1` by changing only the base URL and the API key. A sample
+Resend customer completes the migration toolkit end to end. Under a one-million-email campaign the dashboard's p95
+response time stays under 300 ms, and stopping the analytics consumer loses no messages or events (ADR-004). Killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
 delivered at least once with valid signatures. Load test: sustained 100 emails/s for 1 hour, p95 API latency
 <150 ms, queue drains.
 
@@ -491,7 +648,7 @@ pricing). A full Developer plan (50k emails) therefore costs about USD 5 in deli
 
 Tracked as `D-*` rows in the register. The most blocking:
 
-1. **`D-01` Stack confirmation:** NestJS + Next.js + Postgres (BAUTA) + BullMQ, as recommended, or keep the prototype stack for Phase 1?
+1. **`D-01` Stack confirmation:** Blueprint B §3.3 now recommends a NestJS modular monolith for the first production release (plus Next.js, Postgres and BullMQ). Confirm, so Phase 0 can start the port.
 2. **`D-03` Brand and domains:** final brand after trademark (`L-06`), domain and company-name (`B-07`) checks; until then *EIP*. Then API domain and platform SPF/bounce hostnames.
 3. **`D-11` Database boundary:** own Postgres for EIP (recommended, given the independence principle), hosted on BAUTA infrastructure or separately?
 4. **`C-01` BAUTA:** where it lives and what tenant identity it provides. No Supabase project named BAUTA is visible; an *Opalava* project exists (inactive).
@@ -501,10 +658,10 @@ Tracked as `D-*` rows in the register. The most blocking:
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through *"3.1 High-level infrastructure"*, including its diagram.
+Brief A has been received in full (§1–9). Blueprint B has been received through *"4. Resend compatibility architecture"*.
 Additions still expected:
 
-- [ ] Blueprint B sections after §3.1
+- [ ] Blueprint B sections after §4
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -513,6 +670,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.5: Blueprint B §3.2–4 added: ADR-004 control/data plane separation (§3.2), NestJS modular monolith with 17 named modules mapped to prototype code (§3.3), message lifecycle, state definitions and engineering requirements with a prototype gap check (§3.4: idempotency race, no jitter, no DLQ replay), Resend compatibility in three layers (§3.6) with `/api/resend/v1`, eight SDKs and a migration toolkit; WP 2.1/2.7/2.9 revised, WP 2.10 added; register `A-09`, `D-13`. |
 | 2026-12-17 | v0.4: Blueprint B §3.1 added: three-plane target architecture (control, data and processing, delivery and intelligence) replacing the earlier diagram (§3.0), mapped to systems, prototype and gaps; new WP 2.8 Identity & Access (users, RBAC) and WP 2.9 SDKs; decision `D-12`. |
 | 2026-12-17 | v0.3: Blueprint B §1–2 added: internal designation EIP with brand left open, positioning and identity, two markets with the named internal tenants, ADR-002 (four product decisions), independence principle with standalone defaults (§4), the 12 functional systems mapped to prototype modules (§3.1), ADR-003 modular monolith with extraction criteria, Inbound Email Engine row, new decisions `D-11`, `L-06`, `B-07`. |
 | 2026-12-17 | v0.2: brief §8–9 added: three operating models (§1.1), Resend-compatible API mode (WP 2.7), ADR-001 "Option A first, then Option B" with migration gates (§1.2), operating-model requirements (§6.1), self-hosted edition (WP 4.7), private enterprise and gradual migration (WP 5.4–5.5), new risks and decisions. |
