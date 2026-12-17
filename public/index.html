@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flyttmail Console</title>
+<style>
+  :root { --bg:#f7f7f8; --panel:#fff; --ink:#18181b; --muted:#71717a; --line:#e4e4e7; --accent:#2563eb; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; color:var(--ink); background:var(--bg); }
+  .app { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+  nav { background:#111827; color:#e5e7eb; padding:20px 12px; }
+  nav h1 { font-size:16px; margin:0 8px 20px; color:#fff; }
+  nav button { display:block; width:100%; text-align:left; background:none; border:0; color:inherit; padding:8px 10px; border-radius:6px; font:inherit; cursor:pointer; }
+  nav button.active, nav button:hover { background:#1f2937; color:#fff; }
+  nav .group { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:#9ca3af; margin:16px 10px 4px; }
+  main { padding:28px 32px; max-width:1200px; }
+  h2 { margin:0 0 16px; font-size:20px; }
+  h3 { margin:24px 0 8px; font-size:15px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; }
+  .stat .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stat .l { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  code, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; word-break:break-all; }
+  input, textarea, select { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; width:100%; }
+  textarea { min-height:140px; font-family:ui-monospace,monospace; font-size:12px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  .row { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:140px; }
+  .btn { display:inline-block; padding:7px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; font:inherit; cursor:pointer; white-space:nowrap; }
+  .btn.ghost { background:#fff; color:var(--accent); }
+  .btn.danger { background:#fff; color:var(--bad); border-color:#fca5a5; }
+  .btn.sm { padding:3px 9px; font-size:12px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; background:#f4f4f5; }
+  .pill.verified,.pill.delivered,.pill.sent,.pill.completed,.pill.active { background:#dcfce7; color:var(--ok); }
+  .pill.pending,.pill.queued,.pill.scheduled,.pill.deferred,.pill.sending,.pill.draft { background:#fef3c7; color:var(--warn); }
+  .pill.failed,.pill.bounced,.pill.suppressed,.pill.canceled,.pill.suspended { background:#fee2e2; color:var(--bad); }
+  .muted { color:var(--muted); }
+  .err { background:#fee2e2; color:var(--bad); padding:10px 12px; border-radius:6px; margin-bottom:12px; }
+  .note { background:#eff6ff; color:#1e3a8a; padding:10px 12px; border-radius:6px; margin-bottom:12px; }
+  .login { max-width:420px; margin:18vh auto; }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  iframe { width:100%; min-height:320px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .bar { display:flex; align-items:flex-end; gap:3px; height:120px; }
+  .bar div { flex:1; background:var(--accent); border-radius:2px 2px 0 0; min-height:1px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const pill = (s) => `<span class="pill ${esc(s)}">${esc(s)}</span>`;
+const when = (t) => t ? new Date(t).toLocaleString() : '—';
+let KEY = sessionStorage.getItem('fm_key') || '';
+let view = location.hash.slice(1) || 'overview';
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: { authorization: `Bearer ${KEY}`, ...(opts.body ? { 'content-type': 'application/json' } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+  return data;
+}
+
+const NAV = [
+  ['Delivery', [['overview','Overview'],['emails','Emails'],['activity','Activity log'],['suppressions','Suppressions']]],
+  ['Content', [['templates','Templates'],['audiences','Audiences'],['broadcasts','Broadcasts'],['automations','Automations']]],
+  ['Developers', [['domains','Domains'],['keys','API keys'],['webhooks','Webhooks'],['send','Send test']]],
+];
+
+function shell(html) {
+  $('#root').innerHTML = `<div class="app"><nav><h1>✉ Flyttmail</h1>${NAV.map(([g, items]) =>
+    `<div class="group">${g}</div>` + items.map(([id, label]) => `<button data-v="${id}" class="${id === view ? 'active' : ''}">${label}</button>`).join('')).join('')}
+    <div class="group">Session</div><button id="logout">Sign out</button></nav><main id="main">${html}</main></div>`;
+  document.querySelectorAll('nav button[data-v]').forEach((b) => b.onclick = () => { location.hash = b.dataset.v; });
+  $('#logout').onclick = () => { sessionStorage.removeItem('fm_key'); KEY = ''; render(); };
+}
+
+function login(error) {
+  $('#root').innerHTML = `<div class="login card"><h2>Flyttmail Console</h2>${error ? `<div class="err">${esc(error)}</div>` : ''}
+    <label>API key</label><input id="k" type="password" placeholder="fm_..." autofocus>
+    <p class="muted">The key is kept in this browser tab only.</p><button class="btn" id="go">Sign in</button></div>`;
+  const go = () => { KEY = $('#k').value.trim(); sessionStorage.setItem('fm_key', KEY); render(); };
+  $('#go').onclick = go; $('#k').onkeydown = (e) => e.key === 'Enter' && go();
+}
+
+const views = {
+  async overview() {
+    const acc = await api('/v1/account');
+    let analytics = null;
+    try { analytics = await api('/v1/analytics?days=30'); } catch (e) { /* plan without analytics */ }
+    const pct = (a, b) => b ? Math.min(100, Math.round(a / b * 100)) : 0;
+    const t = analytics?.totals || {};
+    const max = Math.max(1, ...(analytics?.daily || []).map((d) => (d['email.delivered'] || 0) + (d['email.sent'] || 0)));
+    return `<h2>${esc(acc.name)} <span class="pill">${esc(acc.limits?.name)}</span> ${acc.status !== 'active' ? pill(acc.status) : ''}</h2>
+      ${acc.status !== 'active' ? `<div class="err">Sending is paused: ${esc(acc.suspended_reason)}. Queued mail is held until review.</div>` : ''}
+      <div class="grid">
+        <div class="card stat"><div class="v">${acc.usage.month.toLocaleString()}</div><div class="l">emails this month of ${acc.limits.monthlyEmails.toLocaleString()} (${pct(acc.usage.month, acc.limits.monthlyEmails)}%)</div></div>
+        <div class="card stat"><div class="v">${acc.usage.day.toLocaleString()}</div><div class="l">emails today of ${acc.limits.dailyEmails.toLocaleString()}</div></div>
+        ${analytics ? `
+        <div class="card stat"><div class="v">${analytics.rates.delivery_rate}%</div><div class="l">delivery rate (30d)</div></div>
+        <div class="card stat"><div class="v">${analytics.rates.bounce_rate}%</div><div class="l">bounce rate</div></div>
+        <div class="card stat"><div class="v">${analytics.rates.complaint_rate}%</div><div class="l">complaint rate</div></div>
+        <div class="card stat"><div class="v">${analytics.rates.open_rate}%</div><div class="l">open rate</div></div>
+        <div class="card stat"><div class="v">${analytics.rates.click_rate}%</div><div class="l">click rate</div></div>` : ''}
+      </div>
+      ${analytics ? `<div class="card"><h3 style="margin-top:0">Delivered per day</h3><div class="bar">${analytics.daily.map((d) => {
+        const n = (d['email.delivered'] || 0) + (d['email.sent'] || 0);
+        return `<div title="${esc(d.day)}: ${n}" style="height:${n / max * 100}%"></div>`; }).join('') || '<span class="muted">No data yet</span>'}</div></div>
+        <div class="card"><table><tr><th>Event</th><th class="num">Count (30d)</th></tr>${Object.entries(t).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('')}</table></div>`
+      : '<div class="note">Analytics are included from the Developer plan.</div>'}`;
+  },
+
+  async emails() {
+    const status = new URLSearchParams(location.search).get('status') || '';
+    const { data } = await api('/v1/emails?limit=100' + (status ? `&status=${status}` : ''));
+    return `<h2>Emails</h2><div class="card"><table><tr><th>Created</th><th>To</th><th>Subject</th><th>Status</th><th>Provider</th></tr>
+      ${data.map((e) => `<tr><td>${when(e.created_at)}</td><td>${esc(e.to.join(', '))}</td><td><a href="#email/${e.id}">${esc(e.subject)}</a></td><td>${pill(e.status)}</td><td>${esc(e.provider || '')}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">No emails yet</td></tr>'}
+    </table></div>`;
+  },
+
+  async email(id) {
+    const e = await api(`/v1/emails/${id}`);
+    return `<h2>${esc(e.subject)} ${pill(e.status)}</h2>
+      <div class="card"><table>
+        <tr><th>ID</th><td class="mono">${esc(e.id)}</td></tr><tr><th>From</th><td>${esc(e.from)}</td></tr>
+        <tr><th>To</th><td>${esc([...e.to, ...e.cc, ...e.bcc].join(', '))}</td></tr><tr><th>Attempts</th><td>${e.attempts}</td></tr>
+        ${e.last_error ? `<tr><th>Last error</th><td class="mono">${esc(e.last_error)}</td></tr>` : ''}
+        ${e.status === 'scheduled' ? `<tr><th>Scheduled</th><td>${when(e.scheduled_at)} <button class="btn sm danger" id="cancel">Cancel</button></td></tr>` : ''}
+      </table></div>
+      <h3>Timeline</h3><div class="card"><table><tr><th>Time</th><th>Event</th><th>Recipient</th><th>Detail</th></tr>
+        ${e.events.map((v) => `<tr><td>${when(v.created_at)}</td><td>${esc(v.type)}</td><td>${esc(v.recipient || '')}</td><td class="mono">${esc(v.data.response || v.data.url || v.data.reason || '')}</td></tr>`).join('')}
+      </table></div>
+      ${e.html ? `<h3>Preview</h3><iframe sandbox srcdoc="${esc(e.html)}"></iframe>` : `<pre>${esc(e.text)}</pre>`}`;
+  },
+
+  async activity() {
+    const { data } = await api('/v1/activity?limit=200');
+    return `<h2>Activity log</h2><div class="card"><table><tr><th>Time</th><th>Event</th><th>Recipient</th><th>Email</th></tr>
+      ${data.map((v) => `<tr><td>${when(v.created_at)}</td><td>${esc(v.type)}</td><td>${esc(v.recipient || '')}</td><td><a class="mono" href="#email/${v.email_id}">${esc(v.email_id)}</a></td></tr>`).join('')}
+    </table></div>`;
+  },
+
+  async suppressions() {
+    const { data } = await api('/v1/suppressions');
+    return `<h2>Suppressions</h2><p class="muted">Addresses that hard-bounced, complained or unsubscribed are never mailed again.</p>
+      <div class="card row"><div><label>Email</label><input id="s-email"></div><div style="flex:0"><button class="btn" data-act="add-sup">Suppress</button></div></div>
+      <div class="card"><table><tr><th>Email</th><th>Reason</th><th>Detail</th><th>Since</th><th></th></tr>
+      ${data.map((s) => `<tr><td>${esc(s.email)}</td><td>${pill(s.reason)}</td><td class="mono">${esc(s.detail || '')}</td><td>${when(s.created_at)}</td><td><button class="btn sm danger" data-act="del-sup" data-id="${esc(s.email)}">Remove</button></td></tr>`).join('')}
+    </table></div>`;
+  },
+
+  async domains() {
+    const { data } = await api('/v1/domains');
+    return `<h2>Domains</h2><div class="card row"><div><label>Domain</label><input id="d-name" placeholder="mail.example.com"></div><div style="flex:0"><button class="btn" data-act="add-domain">Add domain</button></div></div>
+      ${data.map((d) => `<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">${esc(d.name)} ${pill(d.status)}</h3>
+        <div style="flex:0;display:flex;gap:6px"><button class="btn sm" data-act="verify" data-id="${d.id}">Verify DNS</button>
+        <button class="btn sm ghost" data-act="track" data-id="${d.id}" data-o="${d.open_tracking}" data-c="${d.click_tracking}">Tracking: ${d.open_tracking || d.click_tracking ? 'on' : 'off'}</button>
+        <button class="btn sm danger" data-act="del-domain" data-id="${d.id}">Delete</button></div></div>
+        <table><tr><th>Purpose</th><th>Type</th><th>Name</th><th>Value</th><th>Status</th></tr>
+        ${d.records.map((r) => `<tr><td>${esc(r.purpose)}${r.required ? '' : ' <span class="muted">(recommended)</span>'}</td><td>${r.type}</td><td class="mono">${esc(r.name)}</td><td class="mono">${r.priority ? r.priority + ' ' : ''}${esc(r.value)}</td><td>${pill(r.status)}</td></tr>`).join('')}
+        </table></div>`).join('')}`;
+  },
+
+  async keys() {
+    const { data } = await api('/v1/api-keys');
+    return `<h2>API keys</h2><div id="newkey"></div>
+      <div class="card row"><div><label>Name</label><input id="k-name" placeholder="Production"></div>
+      <div><label>Permission</label><select id="k-perm"><option value="full">Full access</option><option value="sending">Sending only</option></select></div>
+      <div style="flex:0"><button class="btn" data-act="add-key">Create key</button></div></div>
+      <div class="card"><table><tr><th>Name</th><th>Prefix</th><th>Permission</th><th>Last used</th><th></th></tr>
+      ${data.map((k) => `<tr><td>${esc(k.name)}</td><td class="mono">${esc(k.prefix)}…</td><td>${esc(k.permission)}</td><td>${when(k.last_used_at)}</td><td><button class="btn sm danger" data-act="del-key" data-id="${k.id}">Revoke</button></td></tr>`).join('')}
+    </table></div>`;
+  },
+
+  async webhooks() {
+    const { data } = await api('/v1/webhooks');
+    const rows = await Promise.all(data.map(async (w) => ({ ...w, deliveries: (await api(`/v1/webhooks/${w.id}/deliveries`)).data.slice(0, 5) })));
+    return `<h2>Webhooks</h2><div id="newhook"></div>
+      <div class="card row"><div><label>Endpoint URL</label><input id="w-url" placeholder="https://example.com/webhooks/flyttmail"></div>
+      <div><label>Events (comma separated, empty = all)</label><input id="w-events" placeholder="email.delivered, email.bounced"></div>
+      <div style="flex:0"><button class="btn" data-act="add-hook">Add endpoint</button></div></div>
+      ${rows.map((w) => `<div class="card"><div class="row" style="align-items:center"><div><b class="mono">${esc(w.url)}</b><div class="muted">${esc(w.events.join(', '))}</div></div>
+        <div style="flex:0"><button class="btn sm danger" data-act="del-hook" data-id="${w.id}">Delete</button></div></div>
+        <table><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Response</th><th>Created</th></tr>
+        ${w.deliveries.map((d) => `<tr><td>${esc(d.event_type)}</td><td>${pill(d.status)}</td><td>${d.attempts}</td><td>${esc(d.response_status || d.last_error || '')}</td><td>${when(d.created_at)}</td></tr>`).join('')}</table></div>`).join('')}`;
+  },
+
+  async templates() {
+    const { data } = await api('/v1/templates');
+    return `<h2>Templates</h2><div class="split">
+      <div class="card"><label>Template</label><select id="t-pick"><option value="">— new template —</option>${data.map((t) => `<option value="${t.id}">${esc(t.name)} (v${t.version})</option>`).join('')}</select>
+        <label>Name</label><input id="t-name"><label>Subject</label><input id="t-subject" placeholder="Welcome, {{ first_name | &quot;friend&quot; }}">
+        <label>HTML — {{ var }} is escaped, {{{ var }}} is raw</label><textarea id="t-html"></textarea>
+        <label>Text</label><textarea id="t-text" style="min-height:70px"></textarea>
+        <label>Preview variables (JSON)</label><input id="t-vars" value='{"first_name":"Ada"}'>
+        <p class="row"><button class="btn" data-act="save-tpl">Save (new version)</button><button class="btn ghost" data-act="preview-tpl">Preview</button></p></div>
+      <div class="card"><b id="pv-subject" class="muted">Preview</b><iframe id="pv" sandbox></iframe></div></div>`;
+  },
+
+  async audiences() {
+    const { data } = await api('/v1/audiences');
+    return `<h2>Audiences</h2><div class="card row"><div><label>Name</label><input id="a-name" placeholder="Newsletter"></div><div style="flex:0"><button class="btn" data-act="add-aud">Create audience</button></div></div>
+      ${data.map((a) => `<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">${esc(a.name)}</h3><span class="muted">${a.contacts} contacts, ${a.unsubscribed} unsubscribed · <span class="mono">${a.id}</span></span></div>
+        <div class="row"><div><label>Import contacts: one per line, "email,first name,last name"</label><textarea data-import="${a.id}" style="min-height:60px"></textarea></div>
+        <div style="flex:0"><button class="btn sm" data-act="import" data-id="${a.id}">Import</button></div></div></div>`).join('')}`;
+  },
+
+  async broadcasts() {
+    const [{ data }, aud] = await Promise.all([api('/v1/broadcasts'), api('/v1/audiences')]);
+    return `<h2>Broadcasts</h2>
+      <div class="card"><div class="row"><div><label>Audience</label><select id="b-aud">${aud.data.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div>
+        <div><label>From</label><input id="b-from" placeholder="News <news@example.com>"></div><div><label>Subject</label><input id="b-subject"></div></div>
+        <label>HTML (an unsubscribe link is added automatically)</label><textarea id="b-html" style="min-height:90px"></textarea>
+        <label>Segment (JSON conditions, optional)</label><input id="b-seg" placeholder='[{"field":"data.plan","op":"eq","value":"pro"}]'>
+        <p><button class="btn" data-act="add-bc">Create draft</button></p></div>
+      <div class="card"><table><tr><th>Name</th><th>Status</th><th>Recipients</th><th>Scheduled</th><th></th></tr>
+      ${data.map((b) => `<tr><td>${esc(b.name)}${b.last_error ? `<div class="err">${esc(b.last_error)}</div>` : ''}</td><td>${pill(b.status)}</td><td class="num">${b.total_recipients}</td><td>${when(b.scheduled_at)}</td>
+        <td>${b.status === 'draft' ? `<button class="btn sm" data-act="send-bc" data-id="${b.id}">Send now</button>` : ''}
+        ${['queued', 'sent'].includes(b.status) ? `<button class="btn sm danger" data-act="cancel-bc" data-id="${b.id}">Cancel</button>` : ''}</td></tr>`).join('')}
+    </table></div>`;
+  },
+
+  async automations() {
+    const { data } = await api('/v1/automations');
+    const example = JSON.stringify({ name: 'Welcome sequence', trigger: { type: 'event', event: 'user.signed_up' }, steps: [
+      { type: 'send', template: 'welcome', from: 'Team <hello@example.com>' }, { type: 'wait', duration: '2d' },
+      { type: 'condition', conditions: [{ field: 'plan', op: 'eq', value: 'trial' }] }, { type: 'send', template: 'trial-tips', from: 'Team <hello@example.com>' } ] }, null, 2);
+    return `<h2>Automations</h2><p class="muted">Trigger with <code>POST /v1/events {"name":"user.signed_up","email":"...","data":{...}}</code> or when a contact joins an audience.</p>
+      <div class="card"><label>Definition (JSON)</label><textarea id="au-def" style="min-height:260px">${esc(example)}</textarea><p><button class="btn" data-act="add-auto">Create automation</button></p></div>
+      <div class="card"><table><tr><th>Name</th><th>Trigger</th><th>Steps</th><th>Runs (active/done/failed)</th><th>Enabled</th><th></th></tr>
+      ${data.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.trigger.type)} ${esc(a.trigger.value || '')}</td><td>${a.steps.map((s) => esc(s.type)).join(' → ')}</td>
+        <td class="num">${a.runs.active} / ${a.runs.completed} / ${a.runs.failed}</td><td>${pill(a.enabled ? 'active' : 'paused')}</td>
+        <td><button class="btn sm ghost" data-act="toggle-auto" data-id="${a.id}" data-on="${a.enabled}">${a.enabled ? 'Pause' : 'Enable'}</button> <button class="btn sm danger" data-act="del-auto" data-id="${a.id}">Delete</button></td></tr>`).join('')}
+    </table></div>`;
+  },
+
+  async send() {
+    return `<h2>Send a test email</h2><div class="card">
+      <div class="row"><div><label>From</label><input id="m-from" placeholder="You <you@your-verified-domain.com>"></div><div><label>To</label><input id="m-to"></div></div>
+      <label>Subject</label><input id="m-subject" value="Hello from Flyttmail"><label>HTML</label><textarea id="m-html">&lt;p&gt;It works.&lt;/p&gt;</textarea>
+      <p><button class="btn" data-act="send">Send</button></p><div id="m-out"></div></div>
+      <h3>cURL</h3><pre class="card mono">curl -X POST ${esc(location.origin)}/v1/emails \\
+  -H "Authorization: Bearer $FLYTTMAIL_API_KEY" -H "Content-Type: application/json" \\
+  -d '{"from":"You &lt;you@example.com&gt;","to":"user@example.org","subject":"Hi","html":"&lt;p&gt;Hi&lt;/p&gt;"}'</pre>`;
+  },
+};
+
+const actions = {
+  'add-domain': async () => { await api('/v1/domains', { method: 'POST', body: { name: $('#d-name').value } }); },
+  verify: async (b) => { await api(`/v1/domains/${b.dataset.id}/verify`, { method: 'POST' }); },
+  track: async (b) => { const on = b.dataset.o === 'true' || b.dataset.c === 'true'; await api(`/v1/domains/${b.dataset.id}`, { method: 'PATCH', body: { open_tracking: !on, click_tracking: !on } }); },
+  'del-domain': async (b) => { if (confirm('Delete this domain?')) await api(`/v1/domains/${b.dataset.id}`, { method: 'DELETE' }); },
+  'add-key': async () => {
+    const k = await api('/v1/api-keys', { method: 'POST', body: { name: $('#k-name').value, permission: $('#k-perm').value } });
+    return `<div class="note">Copy this key now, it will not be shown again:<br><code>${esc(k.token)}</code></div>`;
+  },
+  'del-key': async (b) => { if (confirm('Revoke this key?')) await api(`/v1/api-keys/${b.dataset.id}`, { method: 'DELETE' }); },
+  'add-hook': async () => {
+    const events = $('#w-events').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const w = await api('/v1/webhooks', { method: 'POST', body: { url: $('#w-url').value, events } });
+    return `<div class="note">Signing secret (shown once): <code>${esc(w.secret)}</code></div>`;
+  },
+  'del-hook': async (b) => { await api(`/v1/webhooks/${b.dataset.id}`, { method: 'DELETE' }); },
+  'add-sup': async () => { await api('/v1/suppressions', { method: 'POST', body: { email: $('#s-email').value } }); },
+  'del-sup': async (b) => { await api(`/v1/suppressions/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' }); },
+  'save-tpl': async () => {
+    const id = $('#t-pick').value;
+    const body = { subject: $('#t-subject').value, html: $('#t-html').value || undefined, text: $('#t-text').value || undefined };
+    if (id) await api(`/v1/templates/${id}`, { method: 'PATCH', body }); else await api('/v1/templates', { method: 'POST', body: { ...body, name: $('#t-name').value } });
+  },
+  'preview-tpl': async () => {
+    const id = $('#t-pick').value;
+    if (!id) { $('#pv').srcdoc = $('#t-html').value; return false; }
+    const r = await api(`/v1/templates/${id}/preview`, { method: 'POST', body: { variables: JSON.parse($('#t-vars').value || '{}') } });
+    $('#pv-subject').textContent = r.subject; $('#pv').srcdoc = r.html || `<pre>${esc(r.text)}</pre>`; return false;
+  },
+  'add-aud': async () => { await api('/v1/audiences', { method: 'POST', body: { name: $('#a-name').value } }); },
+  import: async (b) => {
+    const contacts = $(`[data-import="${b.dataset.id}"]`).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [email, first_name, last_name] = l.split(',').map((s) => s.trim()); return { email, first_name, last_name }; });
+    const r = await api(`/v1/audiences/${b.dataset.id}/contacts/import`, { method: 'POST', body: { contacts } });
+    return `<div class="note">Imported: ${r.created} new, ${r.updated} updated, ${r.errors.length} errors.</div>`;
+  },
+  'add-bc': async () => {
+    const seg = $('#b-seg').value.trim();
+    await api('/v1/broadcasts', { method: 'POST', body: { audience_id: $('#b-aud').value, from: $('#b-from').value, subject: $('#b-subject').value, html: $('#b-html').value, segment: seg ? JSON.parse(seg) : [] } });
+  },
+  'send-bc': async (b) => { if (confirm('Send this broadcast now?')) await api(`/v1/broadcasts/${b.dataset.id}/send`, { method: 'POST', body: {} }); },
+  'cancel-bc': async (b) => { await api(`/v1/broadcasts/${b.dataset.id}/cancel`, { method: 'POST' }); },
+  'add-auto': async () => { await api('/v1/automations', { method: 'POST', body: JSON.parse($('#au-def').value) }); },
+  'toggle-auto': async (b) => { await api(`/v1/automations/${b.dataset.id}`, { method: 'PATCH', body: { enabled: b.dataset.on !== 'true' } }); },
+  'del-auto': async (b) => { if (confirm('Delete this automation?')) await api(`/v1/automations/${b.dataset.id}`, { method: 'DELETE' }); },
+  send: async () => {
+    const r = await api('/v1/emails', { method: 'POST', body: { from: $('#m-from').value, to: $('#m-to').value, subject: $('#m-subject').value, html: $('#m-html').value } });
+    $('#m-out').innerHTML = `<div class="note">Queued: <a href="#email/${r.id}">${esc(r.id)}</a></div>`; return false;
+  },
+};
+
+async function render() {
+  if (!KEY) return login();
+  view = location.hash.slice(1) || 'overview';
+  const [name, arg] = view.split('/');
+  try {
+    shell(await (views[name] || views.overview)(arg));
+  } catch (e) {
+    if (/API key/.test(e.message)) { sessionStorage.removeItem('fm_key'); KEY = ''; return login(e.message); }
+    shell(`<div class="err">${esc(e.message)}</div>`);
+  }
+}
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-act]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    const note = await actions[b.dataset.act](b);
+    if (note === false) return;
+    await render();
+    if (note) $('#main').insertAdjacentHTML('afterbegin', note);
+  } catch (e) {
+    $('#main').insertAdjacentHTML('afterbegin', `<div class="err">${esc(e.message)}</div>`);
+  } finally { b.disabled = false; }
+});
+
+document.addEventListener('change', async (ev) => {
+  if (ev.target.id !== 't-pick') return;
+  const id = ev.target.value;
+  const t = id ? await api(`/v1/templates/${id}`) : { name: '', subject: '', html: '', text: '' };
+  $('#t-name').value = t.name; $('#t-name').disabled = Boolean(id); $('#t-subject').value = t.subject; $('#t-html').value = t.html || ''; $('#t-text').value = t.text || '';
+});
+
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>
