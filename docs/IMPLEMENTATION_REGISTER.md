@@ -1,0 +1,195 @@
+# Email Infrastructure Platform (EIP) — Implementation Register
+
+The execution tracker for the [Execution Plan](./EXECUTION_PLAN.md). One row per work package (WP), arranged by
+Blueprint B stage. Each row shows the onboarding items from the [Onboarding Register](./ONBOARDING_REGISTER.md) that
+must be **Ready** before it can start, the work packages it waits on, who executes it, and the evidence that closes it.
+
+> The plan holds the full text of every work package. This register is the index and the status board; when the two
+> differ, the plan wins.
+
+## How autonomous execution works
+
+1. **Pick.** Claude takes the lowest-numbered row in the earliest open stage whose status is **Ready**.
+2. **Check onboarding.** Every listed onboarding item must be `Ready` in the Onboarding Register. If one is not, the
+   row is **Blocked (onboarding)**. Claude stops and asks the owner of that item, and continues with another Ready row
+   in the meantime.
+3. **Build.** Implement in the product repository (`A-10`, §3.9 of the plan), with tests.
+4. **Prove.** A row is **Done** only with evidence: passing tests, a recorded check, or a release-gate result (plan
+   §8.8). Code volume, generated files or a successful compilation are not evidence (Blueprint B §15).
+5. **Record.** Update the row (status, evidence link, date), update dependent rows (Waiting → Ready), commit.
+6. **Gate.** A stage closes when all its rows are Done and its acceptance criteria pass. Stages 4–6 additionally need
+   their release gates (plan §8.8) before any commercial availability.
+
+**Status values:** `Ready` (all dependencies met) · `Waiting (WPs)` (onboarding met, earlier WPs not done) ·
+`Blocked (onboarding)` (an onboarding item is not Ready) · `In progress` · `Done` (with evidence) · `Deferred`.
+
+**Executor:** `Claude` = can be built autonomously in a coding session once dependencies are met · `PO` = the product
+owner's action · `PO + Claude` = needs both.
+
+## Stage summary and onboarding gates
+
+| Stage | Weeks | WPs | Ready | Blocked (onboarding) | Onboarding items to make Ready |
+|-------|-------|----:|------:|---------------------:|-------------------------------|
+| 1 — Core infrastructure | 1–4 | 20 | 0 | 14 | `A-01`, `A-02`, `A-07`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-06`, `D-10`, `I-01`, `I-02`, `I-03`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
+| 2 — Developer platform | 5–8 | 14 | 0 | 10 | `A-03`, `A-09`, `D-07`, `D-10`, `D-12`, `D-13`, `D-14`, `D-15`, `I-02`, `L-05`, `N-03`, `S-03`, `S-05` |
+| 3 — Commercial email platform | 9–12 | 13 | 0 | 9 | `B-01`, `B-02`, `D-04`, `D-16`, `D-22`, `I-03`, `L-02`, `L-04`, `L-07`, `L-09`, `S-07` |
+| 4 — Security and intelligence | 13–16 | 10 | 0 | 5 | `A-05`, `A-06`, `C-07`, `C-08`, `C-09`, `D-19`, `I-05`, `I-09`, `N-04` |
+| 5 — Infrastructure independence | 17–24 | 8 | 0 | 6 | `A-08`, `B-04`, `B-06`, `C-06`, `C-10`, `D-09`, `D-14`, `D-17`, `I-04`, `I-07`, `N-05`, `S-08` |
+| 6 — Advanced capabilities | not scheduled | 8 | 0 | 4 | `B-04`, `C-04`, `D-05`, `D-20`, `L-08`, `L-10`, `S-09` |
+
+### What unblocks Stage 1
+
+These onboarding items, in the Onboarding Register, must reach `Ready` before Stage 1 can run end to end:
+
+| Item | Owner | Status | Needed by |
+|------|-------|--------|-----------|
+| `A-01` | PO | Open | Phase 1 |
+| `A-02` | PO | Open | Phase 1 |
+| `A-07` | PO | Open | Phase 0 |
+| `A-10` | PO | Open | Phase 0 |
+| `B-03` | PO | Open | Phase 1 |
+| `B-07` | PO | Open | Phase 1 (commercial) |
+| `C-01` | PO | Open | Phase 1 |
+| `C-05` | PO | Open | Phase 0 |
+| `D-01` | PO | Open | Phase 0 |
+| `D-02` | PO | Open | Phase 0 |
+| `D-03` | PO | Open | Phase 1 (commercial) |
+| `D-04` | PO | Open | Phase 1 |
+| `D-06` | PO | Open | Phase 0 |
+| `D-10` | PO | Open | Phase 2 |
+| `I-01` | PO | Open | Phase 0 |
+| `I-02` | PO | Open | Phase 0 |
+| `I-03` | PO | Open | Phase 1 |
+| `I-06` | PO | Open | Phase 0 |
+| `I-08` | PO | Open | Phase 1 |
+| `I-10` | PO | Open | Phase 0 |
+| `L-06` | PO | Open | Phase 1 (commercial) |
+| `N-01` | PO | Open | Phase 1 |
+| `N-02` | Claude | Open | Phase 1 |
+| `S-01` | PO | Open | Phase 1 |
+| `S-02` | Claude | Open | Phase 1 |
+| `S-09` | PO + Claude | Open | Phase 1 |
+
+The first three to settle are `D-03` (product name), `D-01` (freeze the ADR-005 baseline) and `D-02` (the new
+repository), as the plan's §12 sets out. Phase 0 cannot start without them.
+
+## Stage 1 — Core infrastructure (weeks 1–4)
+
+Plan: [§8.2](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 0.1 | 1–4 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | — | `D-01`, `D-02` | Claude | Blocked (onboarding) | — |
+| 0.2 | 1–4 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | — | `C-01`, `C-05`, `I-01`, `I-02`, `I-03` | Claude | Blocked (onboarding) | — |
+| 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
+| 0.4 | 1–4 | Secret management in place | — | `D-06` | Claude | Blocked (onboarding) | — |
+| 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
+| 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | Blocked (onboarding) | — |
+| 0.7 | 1–4 | Private repository | 0.6 | `A-10`, `D-02` | Claude | Blocked (onboarding) | — |
+| 0.8 | 1–4 | Architecture specification | 0.7 | — | Claude | Waiting (WPs) | — |
+| 0.9 | 1–4 | API contracts | 0.8 | `D-10` | Claude | Blocked (onboarding) | — |
+| 0.10 | 1–4 | Database schema | 0.8 | — | Claude | Waiting (WPs) | — |
+| 0.11 | 1–4 | Milestone acceptance criteria | 0.8 | — | Claude drafts · PO approves | Waiting (WPs) | — |
+| 1.1 | 1–4 | Port accounts, API keys, auth, rate limits and quotas to NestJS + Postgres | 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11 | — | Claude | Waiting (WPs) | — |
+| 1.2 | 1–4 | Domains: DKIM generation, DNS records, verification job (re-check every 24h) | — | `N-01`, `N-02` | Claude | Blocked (onboarding) | — |
+| 1.3 | 1–4 | Send API: single, batch, idempotency, validation, content screening | 1.1 | — | Claude | Waiting (WPs) | — |
+| 1.4 | 1–4 | Templates with versions and preview | — | `D-04` | Claude | Blocked (onboarding) | — |
+| 1.5 | 1–4 | SES adapter in production mode | — | `A-01`, `A-02`, `S-01`, `S-02` | Claude | Blocked (onboarding) | — |
+| 1.6 | 1–4 | First internal tenant (one group application) live on EIP | — | `B-03` | PO + Claude | Blocked (onboarding) | — |
+| 1.7 | 1–4 | Security baseline (§5.1) | — | `I-08`, `S-09` | Claude | Blocked (onboarding) | — |
+| 1.8 | 1–4 | Message logs | 1.3 | — | Claude | Waiting (WPs) | — |
+| 1.9 | 1–4 | Redis queue core | — | `I-02` | Claude | Blocked (onboarding) | — |
+
+## Stage 2 — Developer platform (weeks 5–8)
+
+Plan: [§8.3](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 2.1 | 5–8 | BullMQ queues (send, webhook, scheduled, campaign fan-out) | — | `I-02` | Claude | Blocked (onboarding) | — |
+| 2.2 | 5–8 | Scheduled sending, reschedule and cancel | 2.1 | — | Claude | Waiting (WPs) | — |
+| 2.3 | 5–8 | Signed webhooks with retries, delivery log and manual replay | 2.1 | — | Claude | Waiting (WPs) | — |
+| 2.4 | 5–8 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | — | `N-03`, `S-05` | Claude | Blocked (onboarding) | — |
+| 2.5 | 5–8 | Next.js console organised into the **six workspaces** of §2.1 (Sending, Templates, Audience, Automation, Analytics, Developers) | 0.1 | `D-15` | Claude | Blocked (onboarding) | — |
+| 2.6 | 5–8 | Transport abstraction and second provider | — | `A-03`, `S-03` | Claude | Blocked (onboarding) | — |
+| 2.7 | 5–8 | Resend compatibility, Layer A | — | `A-09`, `D-10`, `L-05` | Claude | Blocked (onboarding) | — |
+| 2.8 | 5–8 | Identity & Access | — | `D-12` | Claude | Blocked (onboarding) | — |
+| 2.9 | 5–8 | SDKs (Layer B) | — | `D-10`, `D-13` | Claude | Blocked (onboarding) | — |
+| 2.10 | 5–8 | Migration toolkit (Layer C) | 2.7 | `A-09` | Claude | Blocked (onboarding) | — |
+| 2.11 | 5–8 | Transactional/marketing isolation (§2.2) | 2.1 | `D-14` | Claude | Blocked (onboarding) | — |
+| 2.12 | 5–8 | API security (§5.1) | 2.8 | — | Claude | Waiting (WPs) | — |
+| 2.13 | 5–8 | Documentation and API usage reporting | 0.9, 2.5 | — | Claude | Waiting (WPs) | — |
+| 2.14 | 5–8 | Retention policies (§3.8.3) | — | `D-07` | Claude | Blocked (onboarding) | — |
+
+## Stage 3 — Commercial email platform (weeks 9–12)
+
+Plan: [§8.4](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 3.1 | 9–12 | Audiences, contacts, CSV import, custom fields | 1.1 | — | Claude | Waiting (WPs) | — |
+| 3.2 | 9–12 | Segments | — | `L-02` | Claude | Blocked (onboarding) | — |
+| 3.3 | 9–12 | Automation engine (event and contact triggers; send/wait/condition), visual builder in console | 2.1 | — | Claude | Waiting (WPs) | — |
+| 3.4 | 9–12 | Double opt-in and hosted signup forms | — | `L-02` | Claude | Blocked (onboarding) | — |
+| 3.5 | 9–12 | Template Studio visual builder (§2.3) | — | `D-04`, `I-03` | Claude | Blocked (onboarding) | — |
+| 3.6 | 9–12 | Campaign completion (§2.4) | 3.2 | — | Claude | Waiting (WPs) | — |
+| 3.7 | 9–12 | Automation completion (§2.5) | 3.3 | — | Claude | Waiting (WPs) | — |
+| 3.8 | 9–12 | Template Studio developer builder (§2.3) | 1.4 | `D-16` | Claude | Blocked (onboarding) | — |
+| 3.9 | 9–12 | Subscription and billing | — | `B-02`, `S-07` | Claude | Blocked (onboarding) | — |
+| 3.10 | 9–12 | Customer onboarding | 3.9 | `L-04` | Claude | Blocked (onboarding) | — |
+| 3.11 | 9–12 | Sending quotas and usage metering | 3.9 | `B-01`, `D-22` | Claude | Blocked (onboarding) | — |
+| 3.12 | 9–12 | Data subject rights (GDPR) | 2.14 | `L-07` | Claude | Blocked (onboarding) | — |
+| 3.13 | 9–12 | Privacy controls | — | `L-09` | Claude | Blocked (onboarding) | — |
+
+## Stage 4 — Security and intelligence (weeks 13–16)
+
+Plan: [§8.5](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 4.1 | 13–16 | ClickHouse event pipeline | — | `I-05` | Claude | Blocked (onboarding) | — |
+| 4.2 | 13–16 | Google Postmaster Tools and Microsoft SNDS ingestion | — | `A-05`, `A-06`, `N-04` | Claude | Blocked (onboarding) | — |
+| 4.4 | 13–16 | OPALAVA Email Security Intelligence (§5.2) | — | `C-07`, `C-08`, `C-09`, `D-19` | Claude | Blocked (onboarding) | — |
+| 4.5 | 13–16 | Security event management | 4.4 | — | Claude | Waiting (WPs) | — |
+| 4.6 | 13–16 | DKIM key rotation | 1.2 | — | Claude | Waiting (WPs) | — |
+| 4.10 | 13–16 | Immutable audit log (§5.1) | — | `I-09` | Claude | Blocked (onboarding) | — |
+| 4.11 | 13–16 | OPALAVA detectors (§5.4) | 2.13, 4.4 | — | Claude | Waiting (WPs) | — |
+| 4.12 | 13–16 | Attachment and URL inspection (§5.6) | — | `C-09` | Claude | Blocked (onboarding) | — |
+| 4.13 | 13–16 | Account protection | 2.8, 4.4 | — | Claude | Waiting (WPs) | — |
+| 4.14 | 13–16 | Performance benchmarks | 2.1 | — | Claude | Waiting (WPs) | — |
+
+## Stage 5 — Infrastructure independence (weeks 17–24)
+
+Plan: [§8.6](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 4.3 | 17–20 | Transport selection engine | 2.6, 4.1, 4.2 | `D-14` | Claude | Blocked (onboarding) | — |
+| 4.7 | 17–20 | Self-hosted edition v1 (§6.2.2) | — | `C-10`, `D-09`, `I-07` | Claude | Blocked (onboarding) | — |
+| 4.8 | 17–20 | Customer-managed delivery mode | 2.6 | `S-08` | Claude | Blocked (onboarding) | — |
+| 5.1 | 21–24 | Dedicated outbound MTA layer, initially Postfix, | — | `A-08`, `I-04` | Claude | Blocked (onboarding) | — |
+| 5.2 | 21–24 | Dedicated sending IP management (pools, per-IP transports), IP warm-up controls, rate limiting by recipient provider, reputation monitoring, abuse containment (tenant quarantine to an isolated pool), per §3.7 | 5.1 | — | Claude | Waiting (WPs) | — |
+| 5.3 | 21–24 | Inbound Email Engine (§2.6) | 5.1 | `D-17`, `N-05` | Claude | Blocked (onboarding) | — |
+| 5.4 | 21–24 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | — | `B-04`, `B-06`, `C-06` | Claude | Blocked (onboarding) | — |
+| 5.5 | 21–24 | Gradual volume migration SES → own MTA by tenant and message type, gated by the ADR-001 criteria | 5.1, 5.2, 5.3 | — | Claude | Waiting (WPs) | — |
+
+## Stage 6 — Advanced capabilities (not scheduled)
+
+Plan: [§8.7](./EXECUTION_PLAN.md).
+
+| WP | Weeks | Work package | Waits on WPs | Onboarding items | Executor | Status | Evidence / date |
+|----|-------|--------------|--------------|------------------|----------|--------|-----------------|
+| 6.1 | — | AI-assisted deliverability intelligence | 4.1, 4.2 | — | Claude | Waiting (WPs) | — |
+| 6.2 | — | Intelligent routing | 4.3, 5.2 | — | Claude | Waiting (WPs) | — |
+| 6.3 | — | Advanced workflow automation | 3.7 | — | Claude | Waiting (WPs) | — |
+| 6.4 | — | Enterprise SSO | 2.8 | `C-04` | Claude | Blocked (onboarding) | — |
+| 6.5 | — | Advanced analytics | 4.1 | — | Claude | Waiting (WPs) | — |
+| 6.6 | — | Multi-region deployment | — | `D-05`, `D-20` | Claude | Blocked (onboarding) | — |
+| 6.7 | — | Enterprise SLA and compliance programme | — | `B-04`, `L-08`, `L-10` | PO + Claude | Blocked (onboarding) | — |
+| 6.8 | — | Optional customer-managed encryption keys (private enterprise, §6.2.3) | 1.7 | `S-09` | Claude | Blocked (onboarding) | — |
+
+## Change log
+
+| Date | Change |
+|------|--------|
+| 2026-12-17 | Register opened from Execution Plan v1.0: every work package of Phases 0–6, arranged into Blueprint B Stages 1–6, with onboarding dependencies, executor and initial status. |

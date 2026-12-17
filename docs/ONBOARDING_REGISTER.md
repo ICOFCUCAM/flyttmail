@@ -1,7 +1,8 @@
 # Email Infrastructure Platform (EIP) — Onboarding Register
 
 Everything the [Execution Plan](./EXECUTION_PLAN.md) needs before its work packages can run: decisions, accounts,
-credentials, infrastructure, DNS, integration contracts, legal and business inputs.
+credentials, infrastructure, DNS, integration contracts, legal and business inputs. The
+[Implementation Register](./IMPLEMENTATION_REGISTER.md) shows which work packages each item unblocks.
 
 ## Rules
 
@@ -53,7 +54,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-18 | Stage 5 ordering: DEPLOYPRO self-hosted edition (weeks 17–20) before private SMTP (weeks 21–24) as the Blueprint B §11 schedule says, or own SMTP first as §17's sequence says | Phase 4/5 sequencing | Phase 4 | PO | Open | Recommended: schedule order; start port 25 (`A-08`) and IPs (`I-04`) early (plan §1.3) |
 | D-19 | Security policy engine: severity rules; which enforcement actions are automatic and which need human approval; reason codes and default expiry; failure policy while OPALAVA is unavailable | Enforcement (WP 4.4), availability rule (plan §4.1) | Phase 4 | PO + OPALAVA | Open | Recommended: key-scoped rate-limit/suspend automatic with expiry; tenant-wide block needs approval; local rules continue during an OPALAVA outage |
 | D-20 | When Kubernetes is "justified" (Blueprint B §10): criteria for moving from Docker Compose to Kubernetes; multi-region timing | Infrastructure | Phase 4 | PO | Open | Suggest: when more than one worker node per role or multi-region is needed |
-| D-21 | Recovery time and recovery point objectives (RTO/RPO) per edition | Release gates "Disaster recovery" (plan §8.7) | Phase 2 | PO | Open | |
+| D-21 | Recovery time and recovery point objectives (RTO/RPO) per edition | Release gates "Disaster recovery" (plan §8.8) | Phase 2 | PO | Open | |
 | D-22 | What a "project" is in the pricing (Free: one project; Developer: multiple projects): a sub-unit of an organisation with its own keys, domains and logs? | Plan limits (WP 3.11) | Phase 3 | PO | Open | The prototype has no project concept |
 | D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names depend on `D-03` |
 
@@ -156,4 +157,4 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`), with the complaint-handling process | Required by mailbox providers and SES | Phase 1 | PO | Open | Mailboxes in `N-06` |
 | B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | |
 | B-06 | Pricing for the self-hosted licence and private enterprise contracts | Operating models two and three | Phase 4 | PO | Open | Self-hosted prices proposed (plan §9.2); private enterprise custom |
-| B-08 | Independent penetration test: vendor, scope, budget, timing | Release gate "Security" (plan §8.7) | Phase 2 | PO | Open | Critical findings must be resolved before commercial availability |
+| B-08 | Independent penetration test: vendor, scope, budget, timing | Release gate "Security" (plan §8.8) | Phase 2 | PO | Open | Critical findings must be resolved before commercial availability |
