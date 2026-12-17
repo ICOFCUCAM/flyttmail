@@ -3,6 +3,7 @@
 Proprietary email infrastructure and delivery platform: email API, SMTP relay, templates, campaigns, automation,
 delivery intelligence and abuse protection, with delivery through Amazon SES, other relays or the platform's own MTA.
 
+- **Source documents (verbatim):** [`docs/source/`](docs/source/)
 - **Plan:** [`docs/EXECUTION_PLAN.md`](docs/EXECUTION_PLAN.md): vision, architecture, ecosystem roles, roadmap
 - **Onboarding register:** [`docs/ONBOARDING_REGISTER.md`](docs/ONBOARDING_REGISTER.md): what is needed to execute it
 

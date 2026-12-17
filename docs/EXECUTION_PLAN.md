@@ -1,19 +1,23 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.5 (2026-12-17).
+> **Status:** Living document, v0.6 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
-> **Sources:** Brief A, *"Proprietary email infrastructure"* (§1–9); Blueprint B, *"Proprietary Email
-> Infrastructure Platform — Architecture & Product Blueprint"* (§1–4 so far).
+> **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
+> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1 to the start of §5). This plan organises them
+> into work; it does not replace them. Where they disagree, the source wins until the product owner decides.
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
 > A work item can start only when its register dependencies are marked **Ready**.
 
 ## How to use this plan
 
-1. **Collect input.** The product owner adds requirements in chat. Claude folds each addition into this file and
-   logs it in the [Change log](#14-change-log).
+1. **Collect input.** The product owner adds requirements in chat. Claude first transcribes each addition **word
+   for word** into `docs/source/` (text, tables, diagrams with every label, code examples). Only then does it fold the
+   addition into this file, with a link back to the source section, and log it in the
+   [Change log](#14-change-log). The plan may add analysis, but it must never shorten or reword a source
+   requirement in a way that loses detail.
 2. **Onboard.** Each register row is worked to **Ready**: a decision is made, an account exists, or a credential is
    stored in the secret store. Secrets never go into the register or the repo; the register records only that the
    secret exists and where it is stored.
@@ -297,25 +301,42 @@ independent services as workload requires (ADR-003).
 
 ### 3.4 Message lifecycle
 
-Every outgoing message follows one controlled lifecycle:
+Source: [Blueprint B §3.4](./source/B-blueprint.md#34-message-lifecycle). Every outgoing message follows one
+controlled lifecycle:
 
 ```
 Application submits email
-  → API authentication
-  → Validate tenant and domain
-  → Check quotas and abuse policy
-  → Idempotency check
-  → Persist message            ← request is acknowledged (202) only after this step
-  → Queue message
-  → Render and sign email
-  → Select delivery provider
-  → SMTP or provider delivery
-  → Receive provider response
-  → Record delivery events
-  → Update analytics
-  → Send webhook
-  → Customer application
+        ↓
+API authentication
+        ↓
+Validate tenant and domain
+        ↓
+Check quotas and abuse policy
+        ↓
+Idempotency check
+        ↓
+Persist message            ← the request is acknowledged (202) only after this step
+        ↓
+Queue message
+        ↓
+Render and sign email
+        ↓
+Select delivery provider
+        ↓
+SMTP or provider delivery
+        ↓
+Receive provider response
+        ↓
+Record delivery events
+        ├──────────────────────┐
+        ↓                      ↓
+Update analytics          Send webhook
+                               ↓
+                        Customer application
 ```
+
+"Update analytics" and "Send webhook" are **parallel, independent consumers** of the recorded delivery events. An
+analytics failure must not delay or block webhooks, and the reverse also holds (consistent with ADR-004).
 
 **Message states**, defined so that a state never claims more than the evidence shows:
 
@@ -362,7 +383,8 @@ only measured (seed-list tests, Postmaster data).
 
 ### 3.6 Resend compatibility architecture (Blueprint B §4)
 
-This is one of the strongest selling points: developers migrate without rebuilding their applications. There are
+Source: [Blueprint B §4](./source/B-blueprint.md#4-resend-compatibility-architecture). This is one of the strongest
+selling points: developers migrate without rebuilding their applications. There are
 three compatibility layers. The compatibility layer **translates** requests into EIP's internal message model; it
 does not duplicate the email engine.
 
@@ -400,6 +422,30 @@ does not duplicate the email engine.
 - Environment variable conversion (for example `RESEND_API_KEY` → EIP key and base URL)
 - Code examples for common frameworks (Next.js, Express, NestJS, Laravel, Django, Rails, Spring, ASP.NET)
 - Migration validation and test sending (a checklist that sends a test through every migrated domain and template)
+
+**Example: developer migration** (from Blueprint B §4, kept as given):
+
+Existing integration:
+
+```typescript
+const resend = new Resend(process.env.RESEND_API_KEY);
+```
+
+↓ Your platform's compatibility adapter
+
+```typescript
+const client = new YourEmailClient({
+  apiKey: process.env.EMAIL_API_KEY,
+  baseURL: process.env.EMAIL_API_URL
+});
+```
+
+*Illustrative SDK design. The final adapter should preserve the supported request and response contracts.*
+
+**The advantage:** customers can move from an existing provider without having to redesign their messaging
+architecture. Acceptance for WP 2.9/2.10 therefore includes: the official Resend SDK pointed at `/api/resend/v1`
+(where its base URL is configurable) and EIP's own SDK (`apiKey` + `baseURL`) both send the same message with the same
+request and response contracts.
 
 The toolkit reads from the customer's Resend account with **their** read-only key, supplied by them for that
 migration only and never stored after the import.
@@ -658,10 +704,11 @@ Tracked as `D-*` rows in the register. The most blocking:
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through *"4. Resend compatibility architecture"*.
+Brief A has been received in full (§1–9). Blueprint B has been received through §4 and the first line of *"5. Hybrid
+email delivery infrastructure"* ("This is where you should be particularly careful.").
 Additions still expected:
 
-- [ ] Blueprint B sections after §4
+- [ ] **Blueprint B §5 (rest) and the sections after it**
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -670,6 +717,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.6: correction after product-owner feedback ("stop summarising and leaving behind important details"). Both source documents are now kept verbatim in `docs/source/` as the authoritative record; the plan links to them. Fixed the §3.4 lifecycle: "Update analytics" and "Send webhook" are parallel branches after "Record delivery events", not sequential steps. Added the omitted developer-migration example, its "illustrative SDK design" note and the "no redesign" advantage to §3.6. Input rule 1 now requires verbatim transcription before folding. |
 | 2026-12-17 | v0.5: Blueprint B §3.2–4 added: ADR-004 control/data plane separation (§3.2), NestJS modular monolith with 17 named modules mapped to prototype code (§3.3), message lifecycle, state definitions and engineering requirements with a prototype gap check (§3.4: idempotency race, no jitter, no DLQ replay), Resend compatibility in three layers (§3.6) with `/api/resend/v1`, eight SDKs and a migration toolkit; WP 2.1/2.7/2.9 revised, WP 2.10 added; register `A-09`, `D-13`. |
 | 2026-12-17 | v0.4: Blueprint B §3.1 added: three-plane target architecture (control, data and processing, delivery and intelligence) replacing the earlier diagram (§3.0), mapped to systems, prototype and gaps; new WP 2.8 Identity & Access (users, RBAC) and WP 2.9 SDKs; decision `D-12`. |
 | 2026-12-17 | v0.3: Blueprint B §1–2 added: internal designation EIP with brand left open, positioning and identity, two markets with the named internal tenants, ADR-002 (four product decisions), independence principle with standalone defaults (§4), the 12 functional systems mapped to prototype modules (§3.1), ADR-003 modular monolith with extraction criteria, Inbound Email Engine row, new decisions `D-11`, `L-06`, `B-07`. |
