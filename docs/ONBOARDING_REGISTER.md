@@ -19,14 +19,14 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 8 | 0 |
+| D — Decisions | 10 | 0 |
 | A — Accounts and access | 8 | 0 |
 | S — Secrets and credentials | 7 | 0 |
-| I — Infrastructure | 6 | 0 |
+| I — Infrastructure | 7 | 0 |
 | N — DNS and domains | 5 | 0 |
-| C — Ecosystem integration contracts | 9 | 0 |
-| L — Legal and compliance | 4 | 0 |
-| B — Business and commercial | 5 | 0 |
+| C — Ecosystem integration contracts | 10 | 0 |
+| L — Legal and compliance | 5 | 0 |
+| B — Business and commercial | 6 | 0 |
 
 ---
 
@@ -42,6 +42,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
 | D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events |
 | D-08 | Launch order: which group applications move to Flyttmail first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
+| D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Plan §6.1 |
+| D-10 | Resend-compatible mode scope: endpoints (emails, batch, domains, API keys, audiences/contacts, broadcasts), which official SDKs and version ranges to support | WP 2.7 | Phase 2 | PO | Open | Recommended: Node.js SDK first, emails + batch + domains |
 
 ## A — Accounts and access
 
@@ -79,6 +81,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | I-03 | Object storage bucket (BAUTA storage) | Attachments, raw message archive | Phase 1 | PO | Open | |
 | I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 5 | PO | Open | |
 | I-05 | ClickHouse (managed or self-hosted) | Analytics at volume | Phase 4 | PO | Open | |
+| I-07 | Container registry and release signing for distributable images (self-hosted and private editions) | Customers install signed releases | Phase 4 | PO + Claude | Open | |
 | I-06 | Monitoring stack: OpenTelemetry collector, Prometheus, Grafana, alert routing | Operations | Phase 0 | PO | Open | |
 
 ## N — DNS and domains
@@ -104,6 +107,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | C-07 | **OPALAVA** event ingest endpoint and payload format; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on Flyttmail's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
 | C-08 | OPALAVA → Flyttmail action API: who may suspend/reinstate accounts or revoke keys, and how it authenticates | Automated response | Phase 4 | PO + Claude | Open | |
 | C-09 | OPALAVA threat-intel feed (malicious URLs, domains, IPs) | Link screening | Phase 4 | PO | Open | Today: static `BLOCKED_LINK_DOMAINS` list |
+| C-10 | DEPLOYPRO for customer-installed software: install on a customer's own server, upgrade channel, licence-file delivery, rollback | Self-hosted edition (WP 4.7) and private enterprise (WP 5.4) | Phase 4 | PO | Open | Extends `C-05` |
 
 ## L — Legal and compliance
 
@@ -113,6 +117,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | L-02 | Marketing consent and unsubscribe rules per market (GDPR, ePrivacy, Norwegian Marketing Control Act, CAN-SPAM) | Campaign features | Phase 3 | PO | Open | |
 | L-03 | Data Processing Agreement and sub-processor list (AWS, Hetzner, the fallback relay) | B2B customers in the EU | Phase 1 (commercial) | PO | Open | |
 | L-04 | Customer verification (KYC) for paid plans and higher limits | Abuse prevention | Phase 2 | PO | Open | |
+| L-05 | Legal review of marketing a "Resend-compatible" API (trademark use, nominative wording) | WP 2.7 launch | Phase 2 | PO | Open | |
 
 ## B — Business and commercial
 
@@ -123,3 +128,4 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | |
 | B-04 | Enterprise offer: dedicated IP pricing, SLA terms | Phase 5 | Phase 5 | PO | Open | |
 | B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`) | Required by mailbox providers and SES | Phase 1 | PO | Open | |
+| B-06 | Pricing for the self-hosted licence and private enterprise contracts | Operating models two and three | Phase 4 | PO | Open | Plan §9 |

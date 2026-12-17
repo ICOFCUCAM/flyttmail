@@ -1,6 +1,6 @@
 # Flyttmail — Execution Plan
 
-> **Status:** Living document, v0.1 (2026-12-17).
+> **Status:** Living document, v0.2 (2026-12-17).
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
 > A work item can start only when its register dependencies are marked **Ready**.
@@ -34,6 +34,47 @@ customer experience (the *control plane*). A delivery engine or external provide
 *delivery plane*). The platform starts on an established provider (Amazon SES) and gradually takes over more of the
 delivery infrastructure (own SMTP, dedicated IPs), without customers noticing the switch.
 
+### 1.1 Strategic direction: a platform, not a Resend clone
+
+Flyttmail is built as an **independent email infrastructure platform**, not a copy of Resend. It is sold in three
+operating models from one codebase:
+
+| Operating model | Who runs it | Delivered through | Typical customer |
+|-----------------|-------------|-------------------|------------------|
+| **Managed cloud** | Flyttmail (the group) | Hosted API, SMTP relay and console | Developers, SMBs, group applications |
+| **Self-hosted** | The customer, on their own servers | Licensed software installed and upgraded with DeployPro | Companies that must keep mail data in-house |
+| **Private enterprise** | Dedicated infrastructure for one organisation, under its own domains | DeployPro private deployment, dedicated IPs, custom capacity | Large organisations, the public sector, regulated industries |
+
+The codebase must therefore run as a single-tenant install with no managed-cloud-only dependencies (§6.1).
+
+**Resend-compatible API mode.** A compatibility layer lets developers move existing Resend integrations to
+Flyttmail with minimal code changes: they change the base URL and the API key, and keep the Resend SDK. Resend's API
+and SDK design is the compatibility target. This is a migration tool for acquiring customers; Flyttmail's own `/v1`
+API remains the primary interface (WP 2.7).
+
+### 1.2 Architectural decision ADR-001: own the platform first, then the delivery infrastructure
+
+There are two fundamentally different ways to own email infrastructure:
+
+- **Option A — own the email platform.** Build the complete software, and use established SMTP delivery providers
+  (Amazon SES, other relays) for transport. *Recommended starting point.*
+- **Option B — own the entire delivery infrastructure.** Build the software *and* the SMTP servers, delivery queues,
+  IP reputation management, feedback systems and receiving infrastructure. *Long-term objective.*
+
+**Decision:** combine both. Start with **A** and progressively implement **B**. In practice:
+
+- Phases 1–4 deliver Option A in full: every customer-facing capability, with SES as the primary transport and other
+  relays as fallback.
+- The delivery layer is a provider-adapter chain from day one (`ses`, `smtp`, `mx`; already in the prototype), so
+  moving to own infrastructure is a routing change, not a rewrite.
+- Phase 5 delivers Option B: own MTA cluster, IP pools and warming, DSN/ARF feedback processing, inbound mail.
+- Volume moves from SES to own infrastructure **gradually, by tenant and message type**, only when these gates hold:
+  1. own IPs warmed to the target daily volume;
+  2. seed-list inbox placement within 2 percentage points of SES at Gmail, Outlook and Yahoo;
+  3. complaint rate below 0.1% and hard-bounce rate below 2% on own IPs for 14 consecutive days;
+  4. bounce and feedback-loop processing for own IPs live and tested.
+- SES stays in the chain as a fallback after migration.
+
 ## 2. Capability map and current status
 
 A working **prototype** is in this repository (`src/`, 18 passing tests). It proves the domain logic end to end on a
@@ -50,6 +91,8 @@ the target stack (§6). Status key: ✅ in prototype · 🟡 partial · ⬜ not 
 | 6 | **Developer Platform** | API keys, webhooks, logs, usage limits, documentation, SDKs, developer environments | ✅ API keys, signed webhooks with retries and delivery log, activity log, plans with quotas, per-key rate limits, operator console · ⬜ public docs site, SDKs, sandbox/test-mode keys, team members and roles |
 | — | **Abuse protection (OPALAVA)** | See §5 | 🟡 content screening, volume/bounce/complaint auto-suspend, credential-stuffing detection, security event stream to OPALAVA · ⬜ OPALAVA-side rules, URL reputation, ML scoring |
 | — | **Commercial** | Plans, billing, onboarding | 🟡 plan limits and feature gating · ⬜ billing provider, self-serve signup, invoices, customer KYC |
+| — | **Resend-compatible API mode** | Drop-in endpoints for Resend SDK users | 🟡 the prototype's send body already uses the same field names (`from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `html`, `text`, `headers`, `attachments`, `tags`, `scheduled_at`, `Idempotency-Key`) · ⬜ unversioned paths, response and error shapes, SDK test suite |
+| — | **Self-hosted / private distribution** | Installable, licensed, upgradable product | 🟡 the prototype already runs as one self-contained process (`ROLE=all`, SQLite) · ⬜ packaging, licensing, DeployPro installer, upgrade channel |
 
 ## 3. Architecture
 
@@ -154,6 +197,20 @@ admin API.
 | Security | OPALAVA | Built-in rules + event forwarding | See §5 |
 | Monitoring | OpenTelemetry + Prometheus | Fastify logs | Traces per email id; metrics: queue depth, send latency, provider errors, bounce/complaint rates |
 
+### 6.1 Requirements from the three operating models
+
+- **Single codebase, three profiles.** Managed cloud (multi-tenant, full stack), self-hosted (single tenant, minimal
+  dependencies) and private enterprise (single tenant, full stack on dedicated infrastructure).
+- **Optional heavy dependencies.** ClickHouse, OPALAVA and SES must each be optional. A self-hosted install should run
+  on Postgres + Redis alone, with its own MTA or the customer's relay.
+- **Configuration over code.** Providers, domains, plans and limits come from configuration (already true in the
+  prototype: `DELIVERY_PROVIDERS`, `PLANS`).
+- **Packaging.** Signed container images, versioned releases with database migrations, and a DeployPro manifest for
+  install and upgrade.
+- **Licensing.** Licence key checked offline (a signed licence file with expiry, volume and feature entitlements), so
+  installs without internet access still work.
+- **Telemetry.** Opt-in only for self-hosted, and none for private enterprise unless contracted.
+
 ## 7. Deliverability requirements
 
 Building the API is the easy part. Reliable inbox placement at Gmail, Outlook and Yahoo is the hard part, and it
@@ -221,8 +278,10 @@ features are ported and green.
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
 | 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
 | 2.6 | Fallback relay provider in the failover chain | `A-03`, `S-03` |
+| 2.7 | **Resend-compatible API mode:** unversioned `/emails`, `/emails/batch`, `/emails/:id`, `/domains`, `/api-keys`, then audiences/contacts/broadcasts; Resend response and error shapes; test suite that runs the official Resend SDKs against Flyttmail | `D-10`, `L-05` |
 
-**Acceptance:** killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
+**Acceptance:** an application using the official Resend Node.js SDK sends, batches, schedules and retrieves emails
+through Flyttmail by changing only the base URL and the API key. Killing the SES connection mid-run fails over to the fallback relay with no lost emails. Webhooks are
 delivered at least once with valid signatures. Load test: sustained 100 emails/s for 1 hour, p95 API latency
 <150 ms, queue drains.
 
@@ -252,20 +311,23 @@ schedule.
 | 4.4 | OPALAVA integration: event ingest live, action API (suspend/reinstate/block key), threat-intel URL checks | `C-07`–`C-09` |
 | 4.5 | Abuse review console for operators; tenant risk score | 4.4 |
 | 4.6 | DKIM key rotation | 1.2 |
+| 4.7 | **Self-hosted edition v1:** single-tenant profile, licence files, signed images, DeployPro install/upgrade manifest, admin setup wizard | `D-09`, `C-10`, `I-07` |
 
 **Acceptance:** an attacker scenario (compromised key, spam burst with phishing links) is detected and the account
 suspended within 5 minutes, with no more than 1% of the burst delivered. Delivery dashboards show Gmail, Outlook and
-Yahoo separately.
+Yahoo separately. A customer can install the self-hosted edition with DeployPro on a clean server, verify a domain and
+send mail in under one hour, and upgrade it to the next release without data loss.
 
 ### Phase 5 — Dedicated IPs, self-hosted SMTP clusters, inbound email, enterprise
-**Outcome:** an independent email infrastructure provider.
+**Outcome:** an independent email infrastructure provider (ADR-001 Option B), and the private enterprise model.
 
 | WP | Work | Depends on |
 |----|------|-----------|
 | 5.1 | Own MTA cluster (Postfix/KumoMTA) on Hetzner with port 25 egress, PTR records and TLS | `I-04`, `A-08` |
 | 5.2 | IP pools (shared/dedicated), warm-up automation, per-provider throttling | 5.1 |
 | 5.3 | Inbound: bounce (DSN) and ARF feedback-loop processing on `bounces.*`; inbound email routing to webhooks | 5.1, `N-05` |
-| 5.4 | Enterprise: dedicated IPs, private deployments via DeployPro, SSO, team roles, audit log, SLAs | `C-06`, `B-04` |
+| 5.4 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | `C-06`, `B-04`, `B-06` |
+| 5.5 | Gradual volume migration SES → own MTA by tenant and message type, gated by the ADR-001 criteria | 5.1–5.3 |
 
 **Acceptance:** at least 30% of group volume moved from SES to the own MTA, with inbox placement no worse than SES
 (seed-list tests) and complaint rate below 0.1%.
@@ -281,6 +343,10 @@ cost and support load (`B-01`). The limits below are already in `src/config.ts`.
 | Developer | $19 | 50,000 | 5,000 | 10 | + webhooks, scheduling, automation, analytics, broadcasts |
 | Business | $79 | 250,000 | 50,000 | 50 | + higher limits, advanced automation, team management*, advanced analytics*, priority support* |
 | Enterprise | Custom | Custom | Custom | Custom | Dedicated IPs, private infrastructure, custom sending capacity |
+
+Beyond the cloud tiers, the two other operating models (§1.1) need their own pricing (`B-06`):
+**self-hosted licences** (for example annual per installation, tiered by volume, with upgrades and support) and
+**private enterprise contracts** (infrastructure, dedicated IPs, SLA and support).
 
 \* Not built yet: team management (Phase 5), advanced analytics (Phase 4), support tooling (`B-05`).
 
@@ -308,6 +374,9 @@ pricing). A full Developer plan (50k emails) therefore costs about USD 5 in deli
 | Gmail/Yahoo bulk-sender rules tighten | Throttling or spam-foldering | One-click unsubscribe, DMARC on all domains, spam-rate monitoring (Phase 4) |
 | Scope creep across six modules | Late launch | Ship Phase 1–2 to internal tenants first; marketing features after |
 | Legal exposure (GDPR, marketing consent) | Fines, liability | DPA, sub-processor list, consent records, acceptable-use policy (`L-01`–`L-04`) |
+| Resend changes its API, or objects to the "Resend-compatible" claim | Compatibility breaks; legal risk | Pin a tested SDK version range, run the SDK suite in CI, legal review of naming (`L-05`) |
+| Self-hosted installs run old, vulnerable versions | Security incidents tied to the brand | Supported-version policy, signed releases, upgrade notices through DeployPro |
+| Option B migration hurts inbox placement | Customer churn | ADR-001 gates; per-tenant rollback to SES; SES kept as fallback |
 
 ## 12. Open decisions
 
@@ -317,12 +386,14 @@ Tracked as `D-*` rows in the register. The most blocking:
 2. **`D-03` Brand and domains:** product name (working name *Flyttmail*), API domain, platform SPF/bounce hostnames.
 3. **`C-01` BAUTA:** where it lives and how Flyttmail gets a Postgres database and tenant identity from it. No Supabase project named BAUTA is visible; an *Opalava* project exists (inactive).
 4. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
+5. **`D-09` Self-hosted licensing:** model (annual per installation, volume tiers) and when the self-hosted edition ships (planned: Phase 4).
+6. **`D-10` Resend compatibility scope:** which endpoints and SDKs, and at which version.
 
 ## 13. Pending input from the product owner
 
-The source brief ended at *"7. Commercial opportunity"* and the enterprise note. Additions still expected:
+The brief has been received through *"9. One important architectural decision"*. Additions still expected:
 
-- [ ] Any sections after §7 of the brief (go-to-market, pricing details, team, budget, timeline)
+- [ ] Any sections after §9 of the brief (go-to-market, team, budget, timeline)
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -331,4 +402,5 @@ The source brief ended at *"7. Commercial opportunity"* and the enterprise note.
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.2: brief §8–9 added: three operating models (§1.1), Resend-compatible API mode (WP 2.7), ADR-001 "Option A first, then Option B" with migration gates (§1.2), operating-model requirements (§6.1), self-hosted edition (WP 4.7), private enterprise and gradual migration (WP 5.4–5.5), new risks and decisions. |
 | 2026-12-17 | v0.1: plan created from the product brief (capabilities, architecture, ecosystem roles, OPALAVA controls, stack, deliverability, five-phase roadmap, tiers) and the prototype's status. |
