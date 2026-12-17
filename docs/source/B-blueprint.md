@@ -1,6 +1,6 @@
 # Blueprint B: Proprietary Email Infrastructure Platform — Architecture & Product Blueprint (verbatim)
 
-[Editorial: received 2026-12-17 as typed text and screenshots. Received so far: §1–5.]
+[Editorial: received 2026-12-17 as typed text and screenshots. Received so far: §1–7.2.]
 
 **Architecture direction established**
 Proprietary SaaS + Self-hosted
@@ -416,4 +416,172 @@ inbox placement.
 Amazon's own documentation emphasizes the importance of sender reputation, bounce rates and complaint rates.
 [Editorial: the source cites "Amazon Simple Email Service+1" here.]
 
-[Editorial: end of what has been received. Awaiting any sections after §5.]
+[Editorial: §5 above was re-sent with §6–7.2 and compared line by line; the re-sent text is identical.]
+
+## 6. Complete functional product specification
+
+The dashboard should be organized around six major workspaces.
+
+[Editorial: diagram received as an image; every label reproduced.]
+
+```
+Email Infrastructure Console
+Conceptual dashboard layout
+
+  Sending                                   Templates
+  Transactional messages and API delivery.  Design, preview and version management.
+
+  Audience                                  Automation
+  Contacts, groups and segmentation.        Triggers and multi-step workflows.
+
+  Analytics                                 Developers
+  Delivery and campaign intelligence.       API keys, logs, SDKs and webhooks.
+```
+
+### 6.1 Transactional email
+
+Support:
+
+- Registration confirmation.
+- Password resets.
+- Two-factor authentication.
+- Login alerts.
+- Invoices and receipts.
+- Order confirmations.
+- Application notifications.
+- Account changes.
+- System alerts.
+
+Transactional email must be isolated from marketing campaigns so that campaign problems cannot interrupt critical
+password resets or security notifications.
+
+### 6.2 Template Studio
+
+I recommend supporting two editing experiences:
+
+**Visual builder**
+
+- Drag-and-drop components.
+- Headers, footers and buttons.
+- Responsive layouts.
+- Image and attachment support.
+- Preview across email clients.
+
+**Developer builder**
+
+- HTML and CSS editing.
+- React Email rendering.
+- Dynamic variables.
+- Template versioning.
+- Test rendering.
+- Preview data.
+
+### 6.3 Campaign management
+
+- Contact imports.
+- Audience groups.
+- Segmentation.
+- Campaign scheduling.
+- A/B testing.
+- Campaign throttling.
+- Unsubscribe management.
+- Suppression lists.
+- Campaign performance reporting.
+
+Do not let campaign sending bypass the transactional delivery safeguards.
+
+### 6.4 Automation engine
+
+I recommend an event-driven workflow engine.
+
+Examples:
+
+- User registers → send welcome email.
+- Payment succeeds → send receipt.
+- Subscription expires → send reminder.
+- User abandons onboarding → send follow-up.
+- Security alert generated → send notification.
+
+The workflow engine should support delays, conditions, retries, rate limits, cancellation and execution history.
+
+### 6.5 Inbound email
+
+This is a valuable later differentiator.
+
+Allow customers to:
+
+- Receive emails on configured domains.
+- Route incoming messages to webhooks.
+- Parse message headers.
+- Extract attachments.
+- Identify sender and recipient.
+- Create support tickets from incoming emails.
+- Process replies to campaigns or applications.
+
+Inbound mail should have a separate receiving pipeline and security boundary from outbound mail.
+
+### 6.6 Analytics and observability
+
+Provide message-level visibility:
+
+- Accepted.
+- Queued.
+- Sent.
+- Delivered.
+- Deferred.
+- Bounced.
+- Complained.
+- Opened.
+- Clicked.
+- Suppressed.
+
+Opens and clicks are tracking signals, not proof that a human read or interacted with an email. Privacy features and
+security scanners can distort those measurements.
+
+## 7. Security architecture — OPALAVA integration
+
+I would make security one of the defining characteristics of this product.
+
+Your email platform will hold API credentials, domain identities, customer data, message content, attachments and
+potentially sensitive business communications. It needs multiple independent security layers.
+
+### 7.1 Security responsibility model
+
+| Security layer | Implementation |
+|----------------|----------------|
+| Application security | Authentication, authorization and input validation |
+| API security | API scopes, rate limits and request signing |
+| Data security | Encryption at rest and in transit |
+| Secret security | Encrypted provider credentials and key rotation |
+| Tenant isolation | Organization-level access boundaries |
+| Delivery security | Sender verification and abuse prevention |
+| Infrastructure security | Hardened hosts, firewalls and network isolation |
+| Threat intelligence | OPALAVA monitoring and enforcement |
+| Audit security | Immutable security and administrative event records |
+
+### 7.2 OPALAVA integration
+
+I recommend creating a dedicated integration called:
+
+**OPALAVA Email Security Intelligence**
+
+This would be an application-specific security integration, not a replacement for OPALAVA's central security
+platform.
+
+[Editorial: diagram received as an image; every label reproduced.]
+
+```
+                              OPALAVA
+          Central threat intelligence and security enforcement
+                                  ↓
+  API protection                            Abuse intelligence
+  Credential abuse and anomalous access     Spam and suspicious sending patterns
+
+  Threat detection                          Response control
+  Malicious URLs and attachments            Account suspension and containment
+                                  ↓
+                   Email Platform Enforcement Layer
+               Allow · Rate-limit · Quarantine · Block · Alert
+```
+
+[Editorial: end of what has been received. Awaiting the rest of §7.2, if any, and the sections after it.]
