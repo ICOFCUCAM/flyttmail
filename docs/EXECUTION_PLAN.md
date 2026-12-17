@@ -1,11 +1,11 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.6 (2026-12-17).
+> **Status:** Living document, v0.7 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
 > **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
-> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1 to the start of §5). This plan organises them
+> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–5). This plan organises them
 > into work; it does not replace them. Where they disagree, the source wins until the product owner decides.
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
@@ -371,9 +371,16 @@ only measured (seed-list tests, Postmaster data).
 
 ### 3.5 Delivery routing rules
 
+These are the prototype's rules. §3.7 supersedes them for the production router.
+
 - Providers are tried **in order** (`DELIVERY_PROVIDERS=ses,smtp,mx`). The chain moves to the next provider only when
   a provider is *unavailable* (connection or auth failure, or a 4xx at connect). It never moves on after a recipient
   bounce (5xx), because that would multiply complaints.
+- ⚠ **Known prototype defect (violates Blueprint B §5's duplicate rule):** a socket timeout or dropped connection is
+  treated as "unavailable" whatever the SMTP stage (`isConnectionError` in `src/services/providers.ts`). If the
+  connection drops *after the message body was sent but before the final reply*, the first provider may already have
+  accepted the message, yet the prototype fails over to the next provider or MX host. That can deliver duplicates.
+  Fixed in the production router by stage-aware retry decisions (§3.7, WP 2.6).
 - Hard bounces (5xx) suppress the address for that tenant. Soft failures (4xx) are retried on the backoff schedule;
   after the last attempt the email is marked `failed`.
 - Suppressed recipients are removed before sending and recorded as `email.suppressed`.
@@ -450,6 +457,130 @@ request and response contracts.
 The toolkit reads from the customer's Resend account with **their** read-only key, supplied by them for that
 migration only and never stored after the import.
 
+### 3.7 Hybrid email delivery infrastructure (Blueprint B §5)
+
+Source: [Blueprint B §5](./source/B-blueprint.md#5-hybrid-email-delivery-infrastructure). *"This is where you should
+be particularly careful."*
+
+**Provider-independent transport abstraction.** The email engine must not know whether an email is sent through
+Amazon SES, Postmark, another SMTP provider or the own SMTP cluster.
+
+**Provider architecture** (source diagram):
+
+```
+Delivery router
+
+                    Transport selection engine
+        Policy · Availability · Cost · Reputation · Capacity
+
+  ┌──────────────────────────────┐   ┌──────────────────────────────────────┐
+  │ Amazon SES                   │   │ Postmark / other providers           │
+  │ [Initial provider]           │   │ Alternative provider integration     │
+  │ Managed transactional        │   │                                      │
+  │ delivery                     │   │                                      │
+  └──────────────────────────────┘   └──────────────────────────────────────┘
+  ┌──────────────────────────────┐   ┌──────────────────────────────────────┐
+  │ Own SMTP cluster             │   │ Customer SMTP                        │
+  │ [Progressive rollout]        │   │ External customer relay credentials  │
+  │ Direct outbound delivery     │   │                                      │
+  └──────────────────────────────┘   └──────────────────────────────────────┘
+```
+
+| Transport | Role (source) | Prototype | Work package |
+|-----------|---------------|-----------|--------------|
+| Amazon SES | Initial provider; managed transactional delivery | `ses` adapter (SES SMTP interface) | 1.5 |
+| Postmark / other providers | Alternative provider integration | Generic `smtp` adapter only; no Postmark adapter | 2.6 |
+| Own SMTP cluster | Progressive rollout; direct outbound delivery | `mx` adapter (direct-to-MX from the app process; not a cluster) | 5.1–5.2 |
+| Customer SMTP | External customer relay credentials | ⬜ not built | 4.8 |
+
+**Provider adapter interface** (source, conceptual):
+
+```typescript
+interface EmailTransport {
+  send(message: OutboundMessage): Promise<TransportResult>;
+  verify(): Promise<TransportHealth>;
+  getCapabilities(): TransportCapabilities;
+  getUsage?(): Promise<TransportUsage>;
+}
+```
+
+*"Every provider adapter should normalize its response into your internal event model."*
+
+| Interface member | Prototype (`Provider` in `src/services/providers.ts`) | Production requirement |
+|------------------|--------------------------------------------------------|------------------------|
+| `send(message)` → `TransportResult` | `deliver(msg)` → `DeliveryResult` with per-recipient `accepted` / `bounced` / `deferred` | Rename to the source contract. `TransportResult` must also carry the **failure stage** and **acceptance status** (see the duplicate rule below) and the provider's message id for reconciliation |
+| `verify()` → `TransportHealth` | ⬜ none | Health checks (connect + auth, quota left, recent error rate) feed the router's "availability" input |
+| `getCapabilities()` → `TransportCapabilities` | ⬜ none | Declares: max message size, max recipients per call, attachments, scheduled send, custom headers, tracking, regions, delivery-event feedback (webhook/SNS/none), permitted message types |
+| `getUsage?()` → `TransportUsage` (optional) | ⬜ none | Sends and quota used in the period; feeds "capacity and throttling" and "cost policy" |
+| Normalise into the internal event model | ✅ Results map to `email.sent` / `email.delivered` / `email.bounced` / `email.delivery_delayed`; SES SNS feedback maps the same way | Keep; add a normaliser per provider for asynchronous feedback (Postmark webhooks, customer SMTP DSNs) |
+
+**Delivery selection logic.** The router evaluates, in this order:
+
+1. Customer's configured delivery policy.
+2. Provider availability.
+3. Message type and permitted route.
+4. Domain and IP reputation.
+5. Provider capacity and throttling.
+6. Geographic or regulatory requirements.
+7. Customer's cost policy.
+8. Delivery history.
+
+| # | Input | Data it needs | Source in EIP |
+|---|-------|---------------|---------------|
+| 1 | Customer's delivery policy | Per-tenant policy: allowed transports, preferred order, mode (below) | Control plane, Configuration (`D-14`) |
+| 2 | Provider availability | `verify()` health, recent error rate, circuit-breaker state | Delivery Engine |
+| 3 | Message type and permitted route | Message classified as transactional, marketing or system; a route allow-list per type (for example marketing never on the transactional SES pool) | Email Engine (classification), Configuration (`D-14`) |
+| 4 | Domain and IP reputation | Bounce and complaint rates per sending domain and IP; Postmaster/SNDS data | Reputation engine (WP 4.2) |
+| 5 | Provider capacity and throttling | `getUsage()`, provider quotas, per-recipient-provider rate limits | Delivery Engine |
+| 6 | Geographic or regulatory requirements | Tenant data-residency setting; provider regions from `getCapabilities()` | Configuration (`D-05`) |
+| 7 | Customer's cost policy | Price per 1,000 per transport; tenant rule (cheapest, balanced, best deliverability) | Configuration (`D-14`) |
+| 8 | Delivery history | Per-transport outcomes for this tenant, domain and recipient provider | Analytics (WP 4.1) |
+
+**The duplicate rule (mandatory).** *"Do not blindly resend an email through a second provider if the first provider
+may already have accepted it. That can generate duplicate messages. Retry decisions must consider the stage of
+failure and provider acceptance status."* Production retry decisions:
+
+| Failure stage | May the first transport have accepted it? | Allowed action |
+|---------------|-------------------------------------------|----------------|
+| Before connect / TLS / auth, or an error on `MAIL FROM` | No | Fail over to the next transport immediately |
+| `RCPT TO` rejected (4xx / 5xx) for some recipients | No, for those recipients | 4xx: retry those recipients (the same or another transport). 5xx: bounce and suppress. Never resend to accepted recipients |
+| `DATA` command refused before the body was sent | No | Fail over |
+| Body sent, then a 4xx/5xx reply to end-of-data | No (an explicit refusal) | 4xx: retry; 5xx: bounce |
+| **Body sent, then timeout or dropped connection before the reply** | **Maybe** | **No failover.** Mark the message `delivery_uncertain`. Reconcile through that provider's delivery events (by Message-ID or provider message id) for a fixed window. Only if the provider confirms non-acceptance, retry on the same transport, keeping the same Message-ID so receivers can de-duplicate. Alert if this happens often |
+| HTTP API provider: timeout after the request was sent | Maybe | Same as above, unless the provider supports idempotency keys. Then retry the same provider with the same key |
+
+**Three delivery modes** (source):
+
+| Mode | Description | What EIP must build |
+|------|-------------|---------------------|
+| Managed | Your platform selects and operates approved delivery routes | The router with approved SES / Postmark / own-cluster routes (WPs 1.5, 2.6, 4.3, 5.x) |
+| Customer-managed | Customer provides their own provider or SMTP credentials | Customer transport configuration, credentials encrypted at rest (`S-08`), `verify()` on save, the same normalisation, suppression and abuse controls (WP 4.8) |
+| Private | Dedicated sending infrastructure for an enterprise | Dedicated MTA nodes and IPs per customer via DeployPro (WP 5.4) |
+
+The delivery modes are separate from the three *operating models* (§1.1). For example, a self-hosted installation can
+use the Managed mode against its own transports, or the Customer-managed mode.
+
+**Self-hosted SMTP.** Own delivery uses a dedicated outbound MTA layer, **initially based on Postfix**. It must
+include:
+
+| Required capability (source) | Design note | Prototype |
+|------------------------------|-------------|-----------|
+| Per-tenant sending policies | Tenant → IP pool and transport policy; enforced before handing off to Postfix | ⬜ |
+| Dedicated sending IP management | IP pools (shared, dedicated); per-IP Postfix transports with their own `smtp_bind_address` and HELO | ⬜ |
+| DKIM signing | Signed in the Email Engine before handoff (as now), so every transport carries the same signature | ✅ (in-app) |
+| Queue management | Postfix queue per IP pool, visibility and flush controls from EIP; EIP's queue stays the source of truth | ⬜ |
+| TLS | Opportunistic STARTTLS outbound; MTA-STS / DANE where the recipient publishes them | 🟡 opportunistic STARTTLS only |
+| SMTP feedback handling | Parse the Postfix delivery log for per-recipient results | ⬜ |
+| Bounce processing | DSN processing on `bounces.<domain>` (VERP return path already in place) | 🟡 VERP only |
+| Rate limiting by recipient provider | Per-destination concurrency and rate (Gmail, Outlook, Yahoo, …) | ⬜ |
+| Reputation monitoring | Per-IP bounce, complaint and deferral rates; blocklist checks; Postmaster/SNDS | ⬜ |
+| IP warm-up controls | Daily volume ramp per new IP, by recipient provider | ⬜ |
+| Abuse containment | Quarantine a tenant to a separate pool, or stop it, without affecting others | 🟡 account-level auto-suspend |
+
+*"Direct delivery should be introduced progressively. Running an SMTP server does not automatically give you reliable
+inbox placement."* ADR-001's migration gates apply. *"Amazon's own documentation emphasizes the importance of sender
+reputation, bounce rates and complaint rates."*
+
 ## 4. Ecosystem integration
 
 | Platform | Responsibility | Integration contract EIP needs |
@@ -496,7 +627,7 @@ admin API.
 | Database | PostgreSQL through BAUTA | SQLite (`node:sqlite`) | Schema in `src/db.ts` is portable SQL; move to migrations (Prisma or TypeORM), add row-level tenant isolation |
 | Queue | Redis + BullMQ | Database-backed queue | One BullMQ queue per concern (send, webhook, broadcast fan-out, automation); delayed jobs for scheduling |
 | Email rendering | React Email | Mustache-style templates | Add React Email as a second template engine; keep variable templates for the API |
-| SMTP transport | Postfix or provider adapters | Nodemailer adapters (SES, SMTP, direct MX) | Phase 5: Postfix (or KumoMTA/Haraka) cluster behind the `smtp` adapter |
+| SMTP transport | Postfix or provider adapters | Nodemailer adapters (SES, SMTP, direct MX) | Phase 5: dedicated outbound MTA layer, **initially Postfix** (Blueprint B §5), behind the transport interface of §3.7 |
 | Analytics | ClickHouse (as volume grows) | SQL aggregates on the events table | Dual-write events to ClickHouse once events pass ~10M/month |
 | File storage | BAUTA storage | Base64 in database | Attachments and raw `.eml` archive to object storage |
 | Infrastructure | Hetzner + DeployPro | Single process | Separate API, worker and MTA roles (already supported: `ROLE=api|worker`) |
@@ -583,11 +714,15 @@ features are ported and green.
 | 2.3 | Signed webhooks with retries, delivery log and manual replay | 2.1 |
 | 2.4 | SMTP relay on 587 (STARTTLS) and 465 (TLS) with a real certificate | `N-03`, `S-05` |
 | 2.5 | Email log and event timeline in the console; search by recipient, tag, status | 0.1 |
-| 2.6 | Fallback relay provider in the failover chain | `A-03`, `S-03` |
+| 2.6 | **Transport abstraction and second provider:** implement the `EmailTransport` interface (§3.7: `send`, `verify`, `getCapabilities`, `getUsage?`) for SES and a Postmark (or other) adapter; normalise results into the event model; **stage-aware retry and failover with the duplicate rule** (fixes the prototype defect in §3.5); `delivery_uncertain` state and reconciliation | `A-03`, `S-03` |
 | 2.8 | **Identity & Access:** organisations, users, invitations, RBAC roles (owner, admin, developer, billing, read-only), console login (built-in, or BAUTA SSO via `C-04`), MFA, audit log of user actions | `D-12` |
 | 2.7 | **Resend compatibility, Layer A:** `/api/resend/v1` namespace per §3.6 (send, retrieve, batch, schedule, cancel, domains, API keys, templates, webhooks, idempotency, error shapes), translating into the internal message model; formal compatibility test suite against the official SDKs | `D-10`, `L-05`, `A-09` |
 | 2.9 | **SDKs (Layer B):** OpenAPI spec; `@<brand>/sdk` for Node.js/TypeScript first, then Python, PHP, Go, Ruby, Java, .NET, Rust; compatibility adapter guide for official Resend SDKs | `D-10`, `D-13` |
 | 2.10 | **Migration toolkit (Layer C):** key, domain, template and history import; env-var conversion; framework examples; validation and test sending | 2.7, `A-09` |
+
+**Acceptance (duplicate rule):** fault-injection tests cut the connection at each SMTP stage (connect, auth, `MAIL FROM`,
+`RCPT TO`, `DATA`, after the body, before the final reply). Only the pre-body stages trigger failover, and no test
+produces a duplicate delivery.
 
 **Acceptance:** the formal compatibility test suite passes for every Resend SDK version listed in `D-10`; only then
 may marketing say "drop-in compatible". An application using the official Resend Node.js SDK sends, batches,
@@ -619,10 +754,11 @@ schedule.
 |----|------|-----------|
 | 4.1 | ClickHouse event pipeline; analytics by mailbox provider, domain, tag, campaign | `I-05` |
 | 4.2 | Google Postmaster Tools and Microsoft SNDS ingestion; DMARC aggregate (RUA) report parsing | `A-05`, `A-06`, `N-04` |
-| 4.3 | Routing rules: per-tenant or per-message-type provider selection, cost-aware routing | 2.6 |
+| 4.3 | **Transport selection engine:** a router that evaluates all eight inputs of §3.7 (customer policy, availability, message type and permitted route, domain/IP reputation, capacity and throttling, geographic/regulatory requirements, cost policy, delivery history), with an explainable decision log per message | 2.6, 4.1, 4.2, `D-14` |
 | 4.4 | OPALAVA integration: event ingest live, action API (suspend/reinstate/block key), threat-intel URL checks | `C-07`–`C-09` |
 | 4.5 | Abuse review console for operators; tenant risk score | 4.4 |
 | 4.6 | DKIM key rotation | 1.2 |
+| 4.8 | **Customer-managed delivery mode:** tenants add their own provider or SMTP credentials (encrypted at rest), verified on save, routed through the same pipeline with the same suppression, abuse and event normalisation | 2.6, `S-08` |
 | 4.7 | **Self-hosted edition v1:** single-tenant profile, licence files, signed images, DeployPro install/upgrade manifest, admin setup wizard | `D-09`, `C-10`, `I-07` |
 
 **Acceptance:** an attacker scenario (compromised key, spam burst with phishing links) is detected and the account
@@ -635,8 +771,8 @@ send mail in under one hour, and upgrade it to the next release without data los
 
 | WP | Work | Depends on |
 |----|------|-----------|
-| 5.1 | Own MTA cluster (Postfix/KumoMTA) on Hetzner with port 25 egress, PTR records and TLS | `I-04`, `A-08` |
-| 5.2 | IP pools (shared/dedicated), warm-up automation, per-provider throttling | 5.1 |
+| 5.1 | **Dedicated outbound MTA layer, initially Postfix,** on Hetzner with port 25 egress, PTR records and TLS, behind the `EmailTransport` interface; per-tenant sending policies; queue management; SMTP feedback (delivery-log) handling | `I-04`, `A-08` |
+| 5.2 | Dedicated sending IP management (pools, per-IP transports), IP warm-up controls, rate limiting by recipient provider, reputation monitoring, abuse containment (tenant quarantine to an isolated pool), per §3.7 | 5.1 |
 | 5.3 | Inbound: bounce (DSN) and ARF feedback-loop processing on `bounces.*`; inbound email routing to webhooks | 5.1, `N-05` |
 | 5.4 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | `C-06`, `B-04`, `B-06` |
 | 5.5 | Gradual volume migration SES → own MTA by tenant and message type, gated by the ADR-001 criteria | 5.1–5.3 |
@@ -704,11 +840,11 @@ Tracked as `D-*` rows in the register. The most blocking:
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through §4 and the first line of *"5. Hybrid
-email delivery infrastructure"* ("This is where you should be particularly careful.").
+Brief A has been received in full (§1–9). Blueprint B has been received through §5, *"Hybrid email delivery
+infrastructure"*.
 Additions still expected:
 
-- [ ] **Blueprint B §5 (rest) and the sections after it**
+- [ ] **Blueprint B sections after §5**
 - [ ] Target launch dates per phase
 - [ ] Which group applications become the first internal tenants and their monthly volume
 - [ ] Answers to the open decisions (§12)
@@ -717,6 +853,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.7: Blueprint B §5 added verbatim to `source/` and folded in as §3.7: the transport abstraction, the provider architecture diagram (SES, Postmark/others, own SMTP cluster, customer SMTP), the `EmailTransport` interface compared with the prototype, the eight router inputs, a stage-by-stage table for the duplicate rule, the three delivery modes, and the 11 Postfix MTA capabilities. Recorded a prototype defect that breaks the duplicate rule (§3.5). WPs 2.6, 4.3, 5.1 and 5.2 rewritten, WP 4.8 added, Phase 2 fault-injection acceptance added; register `D-14`, `S-08`; the stack row now says Postfix initially. |
 | 2026-12-17 | v0.6: correction after product-owner feedback ("stop summarising and leaving behind important details"). Both source documents are now kept verbatim in `docs/source/` as the authoritative record; the plan links to them. Fixed the §3.4 lifecycle: "Update analytics" and "Send webhook" are parallel branches after "Record delivery events", not sequential steps. Added the omitted developer-migration example, its "illustrative SDK design" note and the "no redesign" advantage to §3.6. Input rule 1 now requires verbatim transcription before folding. |
 | 2026-12-17 | v0.5: Blueprint B §3.2–4 added: ADR-004 control/data plane separation (§3.2), NestJS modular monolith with 17 named modules mapped to prototype code (§3.3), message lifecycle, state definitions and engineering requirements with a prototype gap check (§3.4: idempotency race, no jitter, no DLQ replay), Resend compatibility in three layers (§3.6) with `/api/resend/v1`, eight SDKs and a migration toolkit; WP 2.1/2.7/2.9 revised, WP 2.10 added; register `A-09`, `D-13`. |
 | 2026-12-17 | v0.4: Blueprint B §3.1 added: three-plane target architecture (control, data and processing, delivery and intelligence) replacing the earlier diagram (§3.0), mapped to systems, prototype and gaps; new WP 2.8 Identity & Access (users, RBAC) and WP 2.9 SDKs; decision `D-12`. |

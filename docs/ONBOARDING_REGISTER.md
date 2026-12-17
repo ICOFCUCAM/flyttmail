@@ -19,9 +19,9 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 13 | 0 |
+| D — Decisions | 14 | 0 |
 | A — Accounts and access | 9 | 0 |
-| S — Secrets and credentials | 7 | 0 |
+| S — Secrets and credentials | 8 | 0 |
 | I — Infrastructure | 7 | 0 |
 | N — DNS and domains | 5 | 0 |
 | C — Ecosystem integration contracts | 10 | 0 |
@@ -46,6 +46,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Replaces the earlier "Postgres through BAUTA" assumption |
 | D-12 | RBAC role model and console login: roles (proposed: owner, admin, developer, billing, read-only); built-in login with MFA, BAUTA SSO, or both | Identity & Access (WP 2.8) | Phase 2 | PO | Open | |
 | D-10 | Resend compatibility scope: which official Resend SDKs and version ranges the compatibility suite certifies | WP 2.7 | Phase 2 | PO | Open | Endpoint list fixed by Blueprint B §4 (plan §3.6); recommended first: the Node.js SDK |
+| D-14 | Default delivery policies: message types (transactional, marketing, system) and the routes permitted for each; default transport order; cost policies offered to tenants (cheapest, balanced, best deliverability); geographic/regulatory rules | Transport selection engine (WP 4.3), plan §3.7 | Phase 4 | PO | Open | Recommended: keep marketing off the transactional SES pool from day one |
 | D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names depend on `D-03` |
 
 ## A — Accounts and access
@@ -54,7 +55,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 |----|------|------------------|-----------|-------|--------|---------------|
 | A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Phase 1 | PO | Open | |
 | A-02 | SES production access (out of the sandbox) in the chosen region, with a sending-quota increase request | The sandbox only sends to verified addresses | Phase 1 | PO | Open | AWS review takes about 1 business day; it asks how bounces and complaints are handled (answer: plan §5 and §7) |
-| A-03 | Fallback relay provider account (for example Postmark, Mailgun, or a second SES region) | Failover chain (WP 2.6) | Phase 2 | PO | Open | |
+| A-03 | Second provider account; Blueprint B §5 names **Postmark** ("Postmark / other providers": alternative provider integration) | Transport abstraction and failover (WP 2.6) | Phase 2 | PO | Open | Alternatives: Mailgun, a second SES region |
 | A-04 | Hetzner account (projects for staging and production) | Infrastructure | Phase 0 | PO | Open | |
 | A-05 | Google Postmaster Tools, with the platform's sending domains verified | Gmail reputation monitoring | Phase 4 | PO | Open | |
 | A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
@@ -75,6 +76,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | S-05 | TLS certificates for the SMTP relay hostname (or ACME automation) | SMTP relay on 587/465 | Phase 2 | Claude | Open | |
 | S-06 | `OPALAVA_SECRET` shared with OPALAVA | Signs the security event stream | Phase 4 | PO + OPALAVA | Open | |
 | S-07 | Billing provider API keys | Paid plans | Phase 3 | PO | Open | See `B-02` |
+| S-08 | Encryption key (KMS or a key in the secret store) for customers' own provider/SMTP credentials | Customer-managed delivery mode (WP 4.8): those credentials must be encrypted at rest | Phase 4 | PO + Claude | Open | |
 
 ## I — Infrastructure
 

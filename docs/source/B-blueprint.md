@@ -1,6 +1,6 @@
 # Blueprint B: Proprietary Email Infrastructure Platform — Architecture & Product Blueprint (verbatim)
 
-[Editorial: received 2026-12-17 as typed text and screenshots. Received so far: §1 to the first line of §5.]
+[Editorial: received 2026-12-17 as typed text and screenshots. Received so far: §1–5.]
 
 **Architecture direction established**
 Proprietary SaaS + Self-hosted
@@ -321,4 +321,99 @@ architecture.
 
 This is where you should be particularly careful.
 
-[Editorial: the source is cut off here. Awaiting the rest of §5 and the sections after it.]
+I recommend a provider-independent transport abstraction.
+
+Your email engine should not know whether an email is sent through Amazon SES, Postmark, another SMTP provider or
+your own SMTP cluster.
+
+[Editorial: in the screenshot, the "Provider architecture" diagram and the "Provider adapter interface" come next. The
+typed paste skipped them and joined "Every provider adapter should normalize…" directly to the previous sentence.]
+
+### Provider architecture
+
+[Editorial: diagram received as an image; every label reproduced.]
+
+```
+Delivery router
+
+                    Transport selection engine
+        Policy · Availability · Cost · Reputation · Capacity
+
+  ┌──────────────────────────────┐   ┌──────────────────────────────────────┐
+  │ Amazon SES                   │   │ Postmark / other providers           │
+  │ [Initial provider]           │   │ Alternative provider integration     │
+  │ Managed transactional        │   │                                      │
+  │ delivery                     │   │                                      │
+  └──────────────────────────────┘   └──────────────────────────────────────┘
+  ┌──────────────────────────────┐   ┌──────────────────────────────────────┐
+  │ Own SMTP cluster             │   │ Customer SMTP                        │
+  │ [Progressive rollout]        │   │ External customer relay credentials  │
+  │ Direct outbound delivery     │   │                                      │
+  └──────────────────────────────┘   └──────────────────────────────────────┘
+```
+
+### Provider adapter interface
+
+A conceptual TypeScript interface:
+
+```typescript
+interface EmailTransport {
+  send(message: OutboundMessage): Promise<TransportResult>;
+  verify(): Promise<TransportHealth>;
+  getCapabilities(): TransportCapabilities;
+  getUsage?(): Promise<TransportUsage>;
+}
+```
+
+Every provider adapter should normalize its response into your internal event model.
+
+### Delivery selection logic
+
+Your router should evaluate:
+
+1. Customer's configured delivery policy.
+2. Provider availability.
+3. Message type and permitted route.
+4. Domain and IP reputation.
+5. Provider capacity and throttling.
+6. Geographic or regulatory requirements.
+7. Customer's cost policy.
+8. Delivery history.
+
+One important rule: do not blindly resend an email through a second provider if the first provider may already have
+accepted it. That can generate duplicate messages. Retry decisions must consider the stage of failure and provider
+acceptance status.
+
+### Three delivery modes
+
+| Mode | Description |
+|------|-------------|
+| Managed | Your platform selects and operates approved delivery routes |
+| Customer-managed | Customer provides their own provider or SMTP credentials |
+| Private | Dedicated sending infrastructure for an enterprise |
+
+### Self-hosted SMTP
+
+For your own delivery infrastructure, use a dedicated outbound MTA layer, initially based on Postfix.
+
+It should include:
+
+- Per-tenant sending policies.
+- Dedicated sending IP management.
+- DKIM signing.
+- Queue management.
+- TLS.
+- SMTP feedback handling.
+- Bounce processing.
+- Rate limiting by recipient provider.
+- Reputation monitoring.
+- IP warm-up controls.
+- Abuse containment.
+
+Direct delivery should be introduced progressively. Running an SMTP server does not automatically give you reliable
+inbox placement.
+
+Amazon's own documentation emphasizes the importance of sender reputation, bounce rates and complaint rates.
+[Editorial: the source cites "Amazon Simple Email Service+1" here.]
+
+[Editorial: end of what has been received. Awaiting any sections after §5.]
