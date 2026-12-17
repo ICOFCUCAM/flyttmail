@@ -1,11 +1,12 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v0.8 (2026-12-17).
+> **Status:** Living document, v0.9 (2026-12-17).
 > **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
 > company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
 > code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
 > **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
-> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–7.2). This plan organises them
+> [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–19 and its closing recommendation;
+> complete). This plan organises them
 > into work; it does not replace them. Where they disagree, the source wins until the product owner decides.
 > **Companion:** [`ONBOARDING_REGISTER.md`](./ONBOARDING_REGISTER.md) lists every account, credential, decision and
 > piece of infrastructure this plan depends on. Work items here reference register IDs (for example `D-01`, `S-03`).
@@ -22,7 +23,9 @@
    stored in the secret store. Secrets never go into the register or the repo; the register records only that the
    secret exists and where it is stored.
 3. **Execute.** Phases run in order. A phase is done when every acceptance criterion in its section passes, and that is
-   verified by tests or a recorded check.
+   verified by tests or a recorded check. *"No declaring features complete based on code volume, generated files, or
+   successful compilation alone. Each capability needs tests, evidence and release gates"* (Blueprint B §15). A ✅ in
+   this plan means exactly that, and nothing is offered commercially before the release gates of §8.7 pass.
 4. **Review.** At the end of each phase, update the [status table](#2-capability-map-and-current-status) and the
    [risks](#11-risks-and-mitigations).
 
@@ -107,6 +110,42 @@ There are two fundamentally different ways to own email infrastructure:
   3. complaint rate below 0.1% and hard-bounce rate below 2% on own IPs for 14 consecutive days;
   4. bounce and feedback-loop processing for own IPs live and tested.
 - SES stays in the chain as a fallback after migration.
+
+### 1.3 Recommended sequence and first step (Blueprint B §17 and closing recommendation)
+
+Source: [Blueprint B §17](./source/B-blueprint.md#17-my-final-strategic-recommendation). The four-step sequence
+the source recommends, with where each step sits in this plan:
+
+| Step (source, verbatim) | What it means (source) | Plan phases |
+|-------------------------|------------------------|-------------|
+| **First: Become a reliable Resend alternative.** | Get the API, SDK, domain verification, message queues, webhooks and managed delivery working. | Phases 0–2 (Stages 1–2) |
+| **Second: Become a complete email platform.** | Introduce templates, campaigns, automation, analytics and billing. | Phase 3 (Stage 3), analytics in Phase 4 |
+| **Third: Become an independent infrastructure provider.** | Introduce your own SMTP delivery clusters, dedicated IPs, reputation intelligence and inbound mail. | Phase 5 (Stage 5), ADR-001 Option B |
+| **Fourth: Become deployable infrastructure software.** | Sell managed cloud, self-hosted and private enterprise editions through your own commercial channels and DEPLOYPRO. | WP 4.7, WP 5.4, §6.2 |
+
+*"The most important thing is not to rush into owning thousands of SMTP servers. Owning the software, API, customer
+relationships, data model, delivery routing and security architecture gives you substantial product independence
+from the beginning. Your own SMTP network can mature as your traffic, operational expertise and reputation grow."*
+This is the same position as ADR-001 (§1.2).
+
+> **Ordering conflict (decision `D-18`).** §17 puts own SMTP (third) before the deployable editions (fourth). The
+> §11 schedule puts the DEPLOYPRO self-hosted edition in weeks 17–20, *before* private SMTP in weeks 21–24, and
+> Stage 5 lists both. **Recommendation:** follow the schedule. The self-hosted edition does not need own IPs: it
+> ships with SES, the customer's SMTP or an external provider. Own SMTP is gated by IP warming (4–8 weeks) and the
+> ADR-001 criteria, so request port 25 (`A-08`) and IPs (`I-04`) early so that warming can run alongside.
+
+**What to do first (Blueprint B, closing recommendation).** Before implementation begins:
+
+1. **Settle the product name** (`D-03`). Keep it distinct from BAUTA and OPALAVA: *"a recognizable independent brand,
+   just as Resend is."*
+2. **Then** establish the private repository (§3.9), the architecture specification, the API contracts, the database
+   schema (§3.8) and the milestone acceptance criteria (§8.7) **before asking development agents to implement it**.
+   These are Phase 0 work packages 0.6–0.11.
+
+*"Build the first release as a production-capable, Resend-compatible managed email API, but design its internal
+architecture from day one to support self-hosting and your own SMTP infrastructure. That avoids having to redesign
+the product when you expand."* In this plan: the transport abstraction (§3.7), the single-tenant profile (§6.1) and
+data-plane separation (ADR-004) are built in Phases 1–2, not retrofitted.
 
 ## 2. Product specification and current status
 
@@ -755,11 +794,190 @@ include:
 inbox placement."* ADR-001's migration gates apply. *"Amazon's own documentation emphasizes the importance of sender
 reputation, bounce rates and complaint rates."*
 
+### 3.8 Database and data architecture (Blueprint B §8)
+
+Source: [Blueprint B §8](./source/B-blueprint.md#8-database-and-data-architecture). *"Because the product serves
+multiple customers, the database must be designed around strong tenant isolation from the beginning."* PostgreSQL is
+the primary relational database.
+
+#### 3.8.1 Main database entities
+
+Every table the source names, checked against the prototype's SQLite schema (`src/db.ts`):
+
+| Database area | Main tables (source) | Prototype today | Gap and work package |
+|---------------|----------------------|-----------------|----------------------|
+| Identity | users, organizations, memberships, roles | `accounts` (acts as the organisation) | users, memberships, roles (WP 2.8, `D-12`) |
+| Billing | plans, subscriptions, invoices, usage_records | plans in code (`PLANS`, `src/config.ts`); `accounts.plan`; `usage_daily` | plans as data, subscriptions, invoices, usage_records for metering (WP 3.9, 3.11) |
+| API | api_keys, api_scopes, api_requests | `api_keys` (hashed key, `permission`, optional `domain_id`, `last_used_at`, `revoked_at`) | api_scopes as data (WP 2.12); api_requests log for usage reporting (WP 2.13) |
+| Domains | domains, domain_verifications, dns_records | `domains` (records computed on read; current verification state only) | verification history and stored dns_records (WP 1.2) |
+| Email | messages, recipients, attachments | `emails` (recipients as JSON columns, attachments as base64 JSON) | per-recipient rows; attachments in object storage (WP 2.1, `I-03`) |
+| Delivery | delivery_attempts, transports, provider_events | `emails.attempts`, `last_error`, `provider`; transports from env config | delivery_attempts per try and transport; transports as data; raw provider_events (WP 2.1, 2.6) |
+| Queues | scheduled_messages, retry_jobs, dead_letters | database-backed queue on `emails.status` / `next_attempt_at` / `scheduled_at` | BullMQ plus durable scheduled_messages and dead_letters with replay (WP 2.1) |
+| Templates | templates, template_versions | ✅ `templates`, `template_versions` | — |
+| Campaigns | campaigns, campaign_recipients | `broadcasts` (fan-out creates `emails` rows) | campaign_recipients (WP 3.6) |
+| Contacts | contacts, lists, segments, suppressions | `contacts`, `audiences` (= lists), `broadcasts.segment_json`, `suppressions` | saved segments (WP 3.2) |
+| Automation | workflows, workflow_runs, workflow_steps | `automations` (steps as JSON), `automation_runs` | workflow_steps with per-step history (WP 3.7) |
+| Webhooks | webhook_endpoints, webhook_deliveries | ✅ `webhooks`, `webhook_deliveries` | — |
+| Analytics | email_events, delivery_metrics | `email_events`, `usage_daily` | delivery_metrics roll-ups; high volume in ClickHouse (WP 4.1) |
+| Security | security_events, abuse_cases, policy_actions | `security_events` (mutable) | abuse_cases, policy_actions with reason codes and expiry (§5.5, WP 4.4, 4.5) |
+| Inbound | inbound_messages, inbound_attachments, routes | ⬜ none (only SES feedback) | WP 5.3 |
+
+The production schema (WP 0.10) uses the source's table names. The prototype's `account_id` becomes
+`organization_id`.
+
+#### 3.8.2 Tenant isolation
+
+*"Every customer-owned record should carry a tenant identifier."* Source example (as received; the source block is cut
+off after `key_hash`, see §13):
+
+```text
+organizations
+    id
+    name
+    plan_id
+    status
+
+domains
+    id
+    organization_id
+    domain_name
+    verification_status
+
+messages
+    id
+    organization_id
+    domain_id
+    message_status
+
+api_keys
+    id
+    organization_id
+    key_hash
+```
+
+Requirements (source):
+
+1. **Implement PostgreSQL Row-Level Security where appropriate, alongside application-level authorization.**
+2. **RLS must be tested against pooled connections and privileged service roles.** In practice: a test proves that a
+   pooled connection reused across tenants cannot read the previous tenant's rows (the tenant setting is applied per
+   transaction with `SET LOCAL`, never per session), and that service roles which bypass RLS are used only by named
+   workers. This test is the "Tenant isolation" release gate (§8.7).
+3. **Do not rely on a frontend tenant identifier or a client-supplied organization ID as authorization.**
+
+Prototype check: ✅ the account is always derived from the authenticated API key, never from the request body or
+path. Child tables `template_versions` and `webhook_deliveries` have no `account_id` of their own and are reached
+only through their parent. In the target schema they carry `organization_id`, so RLS can apply to them directly.
+
+#### 3.8.3 Storage strategy
+
+| Data | Storage (source) | Prototype today |
+|------|------------------|-----------------|
+| Customer and account records | PostgreSQL | SQLite |
+| Email metadata | PostgreSQL | SQLite |
+| High-volume event analytics | ClickHouse | SQLite `email_events` |
+| Message attachments | S3-compatible object storage | base64 in the `emails` row |
+| Temporary message jobs | Redis | SQLite (`emails` as the queue) |
+| Audit records | Append-only storage with protected retention | `security_events`, mutable (WP 4.10, `I-09`) |
+| Encryption keys | KMS or dedicated secrets manager | none: DKIM keys and secrets in plain text (WP 1.7, `S-09`) |
+
+*"Do not store all raw email content indefinitely. Establish configurable retention policies, especially for
+self-hosted enterprise customers."* The prototype has no retention: bodies, events and logs are kept forever. WP 2.14
+adds retention policies configurable per plan and per installation (`D-07`).
+
+### 3.9 Repository structure and engineering policy (Blueprint B §15)
+
+Source: [Blueprint B §15](./source/B-blueprint.md#15-recommended-repository-structure). *"I would create a new
+private GitHub repository for this product."* Example name: `ICOFCUCAM/email-infrastructure` (final name follows the
+brand, `D-02`, `D-03`, `A-10`).
+
+```
+email-infrastructure/
+│
+├── apps/
+│   ├── dashboard/
+│   ├── api/
+│   ├── admin-console/
+│   └── documentation/
+│
+├── packages/
+│   ├── email-core/
+│   ├── email-renderer/
+│   ├── api-contracts/
+│   ├── sdk-typescript/
+│   ├── sdk-python/
+│   ├── provider-adapters/
+│   ├── resend-compatibility/
+│   └── shared-security/
+│
+├── services/
+│   ├── delivery-worker/
+│   ├── webhook-worker/
+│   ├── campaign-worker/
+│   ├── scheduler/
+│   ├── inbound-worker/
+│   └── analytics-worker/
+│
+├── infrastructure/
+│   ├── docker/
+│   ├── kubernetes/
+│   ├── postfix/
+│   ├── monitoring/
+│   └── deploypro/
+│
+├── integrations/
+│   ├── opalava/
+│   ├── bauta/
+│   └── external-providers/
+│
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   ├── compatibility/
+│   ├── security/
+│   ├── load/
+│   └── deliverability/
+│
+├── database/
+│   ├── migrations/
+│   └── seeds/
+│
+├── docs/
+│   ├── architecture/
+│   ├── api/
+│   ├── security/
+│   └── deployment/
+│
+└── docker-compose.yml
+```
+
+Where the prototype's code goes when it is ported (WP 0.7):
+
+| Prototype (`flyttmail`) | Target location |
+|-------------------------|-----------------|
+| `src/server.ts`, `src/routes/*` | `apps/api/` (NestJS modules, §3.3) |
+| `src/routes/admin.ts` | `apps/api/` admin module, used by `apps/admin-console/` |
+| `public/index.html` | replaced by `apps/dashboard/` (Next.js) |
+| `src/services/emails.ts`, `domains.ts`, `suppressions.ts`, `contacts.ts`, `segments.ts` | `packages/email-core/` |
+| `src/services/templates.ts` | `packages/email-renderer/` (plus React Email) |
+| `src/services/providers.ts` | `packages/provider-adapters/` (the `EmailTransport` interface, §3.7) |
+| `src/auth.ts`, `src/services/security.ts` (screening), `src/lib/util.ts` (HMAC, hashing) | `packages/shared-security/` |
+| `src/worker.ts` (send loop) | `services/delivery-worker/` |
+| `src/worker.ts` (webhooks / broadcasts / due scheduling) | `services/webhook-worker/`, `services/campaign-worker/`, `services/scheduler/` |
+| `src/services/automations.ts` | `services/scheduler/` and `services/campaign-worker/` (decided in WP 0.8) |
+| `src/routes/public.ts` (SES feedback), `src/services/sns.ts` | `services/inbound-worker/` and `integrations/external-providers/` |
+| `forwardSecurityEvents` | `integrations/opalava/` |
+| `src/smtp-relay.ts` | `apps/api/` SMTP ingress (or its own service if extracted under ADR-003) |
+| `test/api.test.ts` | `tests/integration/` |
+
+**Engineering policy (source, mandatory):** *"no declaring features complete based on code volume, generated files,
+or successful compilation alone. Each capability needs tests, evidence and release gates."* This is rule 3 of
+[How to use this plan](#how-to-use-this-plan) and governs every status mark (✅) in this document.
+
 ## 4. Ecosystem integration
 
 | Platform | Responsibility | Integration contract EIP needs |
 |----------|----------------|--------------------------------------|
-| **BAUTA** | Core backend, database, tenant management, API and storage | Tenant identity (how a BAUTA tenant maps to an EIP account); optional object storage for attachments and archived raw messages; optional SSO for the console. **Database boundary:** under the independence principle EIP owns its own Postgres database; whether BAUTA *hosts* it for the managed cloud is decision `D-11`. Self-hosted and private editions never need BAUTA. **Register: `C-01`–`C-04`, `D-11`** |
+| **BAUTA** | Core backend, database, tenant management, API and storage | Tenant identity (how a BAUTA tenant maps to an EIP account); optional object storage for attachments and archived raw messages; optional SSO for the console. **Optional integration only** (Blueprint B §10, plan §6): shared identity federation, organization management, approved file storage, service-to-service authentication, enterprise application integration. EIP owns its Postgres database and storage by default; whether the managed-cloud database runs on BAUTA-operated infrastructure is `D-11`. Self-hosted and private editions never need BAUTA. **Register: `C-01`–`C-04`, `C-11`, `D-11`** |
 | **DEPLOYPRO** | Server provisioning, installation, upgrades, customer deployments | Deployment manifests for API, workers, MTA nodes, Redis and ClickHouse; secret injection; zero-downtime upgrade flow; dedicated per-customer deployments for Enterprise. **Register: `C-05`–`C-06`** |
 | **OPALAVA** | Security monitoring, abuse detection, API protection, threat intelligence | Ingest endpoint for EIP security events (signed, implemented: `OPALAVA_WEBHOOK_URL`); action API so OPALAVA can suspend or reinstate an account or block a key; threat-intel feed (malicious URLs/domains, IPs). **Register: `C-07`–`C-09`** |
 | **EIP** | Email APIs, delivery, campaigns, automation and analytics | Exposes: REST API, SMTP relay, webhooks, admin API, security event stream |
@@ -768,8 +986,41 @@ Each integration has a standalone default so EIP runs without it: local Postgres
 object storage (S3-compatible) instead of BAUTA storage, built-in auth instead of BAUTA SSO, a plain container or
 Compose install instead of DEPLOYPRO, and built-in abuse rules instead of OPALAVA.
 
-Group applications (OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand) become the first tenants: each gets a EIP account,
+Group applications (OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand, Arbeida) become the first tenants: each gets a EIP account,
 verifies its sending domain, and swaps its current email provider for the EIP API or SMTP relay.
+
+### 4.1 Group structure and integration relationships (Blueprint B §16)
+
+```
+                                WANKONG
+        Technology group · Product ownership and commercialisation
+                                   │
+     ┌──────────────────┬──────────┴─────────┬─────────────────────────┐
+  OPALAVA             BAUTA                DEPLOYPRO              EMAIL PLATFORM
+  Cybersecurity       Backend              Deployment             New product
+                      infrastructure       infrastructure         Communication infrastructure
+
+  Other commercial products
+  FlyttGo · Polished Pages · OpsCommand · Arbeida
+```
+
+Integration relationships (source):
+
+- OPALAVA protects the email platform.
+- BAUTA offers optional backend and identity integration.
+- DEPLOYPRO provisions and manages installations.
+- The email platform supplies communication services to all your products.
+- Each product maintains independent customer data, billing and commercial ownership boundaries.
+
+**Availability rule (source):** *"the email platform should be capable of operating even if BAUTA or OPALAVA is
+temporarily unavailable. Security integrations should fail according to a defined security policy, and core message
+persistence should not depend on a live call to another product."*
+
+| Integration down | Required behaviour | Prototype |
+|------------------|--------------------|-----------|
+| OPALAVA | Accept and persist mail as normal; built-in rules (§5.3) keep enforcing; security events queue locally and are delivered once OPALAVA is back; any OPALAVA-dependent decision follows the failure policy in `D-19` | ✅ forwarding is asynchronous and retried (`forwarded = 0` until accepted); sending never waits for OPALAVA |
+| BAUTA | Console sessions and API keys already issued keep working; message persistence does not depend on BAUTA; SSO login falls back per `D-12` | N/A (no BAUTA integration yet) |
+| DEPLOYPRO | Running installations keep running; only installs and upgrades wait | N/A |
 
 ## 5. Security architecture and abuse prevention (OPALAVA)
 
@@ -849,21 +1100,145 @@ Every security event is stored in `security_events` and forwarded in signed batc
 administrators through that stream. Admins review via `GET /admin/security-events` and reinstate or purge via the
 admin API.
 
+### 5.4 OPALAVA security detectors (Blueprint B §7.3)
+
+The ten detectors the source specifies, with what EIP has to emit for each and what the prototype covers today.
+Delivered in WP 4.11 unless stated.
+
+| Detector | What it identifies (source) | Signals EIP emits | Prototype |
+|----------|-----------------------------|-------------------|-----------|
+| API Abuse Detector | Unusual API request volumes | Requests per key, IP and endpoint against baseline; 4xx/429 rates | 🟡 per-key rate limiting only; no request log (needs `api_requests`, §3.8) |
+| Credential Abuse Detector | Stolen or misused API keys | Key use from new IPs/ASNs/countries; failed auth per IP; key created/revoked | 🟡 `auth.credential_stuffing` (≥20 failures per IP in 10 min); key create/revoke events |
+| Spam Behaviour Detector | Suspicious sending patterns | Volume vs baseline, bounce and complaint rates, recipient-domain spread, list age | 🟡 volume spike, bounce and complaint thresholds with auto-suspend |
+| Domain Integrity Detector | Unauthorized domain configuration changes | Domain add/delete, DNS drift on verified domains, DKIM key changes | ✅ domain events and `domain.dns_changed` |
+| Account Takeover Detector | Unusual account access | Console logins (new device/location), MFA changes, key bursts after login | ⬜ no console users yet (WP 2.8 first) |
+| Attachment Threat Detector | Malicious attachment indicators | File type, magic bytes, hash, scan verdict | 🟡 executables/scripts/macros blocked; no malware scanning (WP 4.12) |
+| URL Threat Detector | Suspicious links in outbound messages | Link hosts, URL reputation verdicts | 🟡 static blocklist and bare-IP report; no reputation feed (`C-09`, WP 4.12) |
+| Tenant Isolation Detector | Cross-tenant access attempts | Requests for resource IDs owned by another tenant; RLS denials | ⬜ cross-tenant lookups return 404 but are not recorded as events |
+| SMTP Abuse Detector | Unauthorized relay usage | SMTP auth failures, relay attempts for unverified domains, per-connection volume | 🟡 relay requires an API key and a verified domain; failures not yet emitted as events |
+| Billing Abuse Detector | Attempts to circumvent sending quotas | Repeated quota rejections, multi-account farming (shared payment, IP, domain) | 🟡 quotas reserved transactionally; no farming detection |
+
+### 5.5 Security enforcement (Blueprint B §7.4)
+
+*"Do not make OPALAVA simply a monitoring dashboard. It should have controlled enforcement capabilities."* The
+source's example, step by step, mapped to EIP:
+
+| # | Step (source) | EIP mechanism | Prototype |
+|---|---------------|---------------|-----------|
+| 1 | A customer API key suddenly generates abnormal sending volume. | Per-key volume baseline | 🟡 the baseline is per account, not per key |
+| 2 | The email platform records the anomaly. | `security_events` → audit log (WP 4.10) | ✅ recorded (mutable store) |
+| 3 | OPALAVA correlates the activity with account and infrastructure signals. | Event stream to OPALAVA (`C-07`) | 🟡 events are forwarded; correlation is on OPALAVA's side |
+| 4 | The security policy engine evaluates severity. | Policy engine with severity rules (`D-19`) | ⬜ fixed thresholds in code |
+| 5 | The system limits or temporarily suspends the sending key. | Enforcement layer: Rate-limit or Block **at key scope**, with expiry | ⬜ the prototype suspends the **whole account**, with no expiry |
+| 6 | The administrator receives an alert. | Alert action: operator paging and customer notification | 🟡 event to OPALAVA only |
+| 7 | The incident is recorded for investigation. | `abuse_cases` linked to events and actions (§3.8) | ⬜ |
+| 8 | A controlled restoration process is available. | Restoration workflow: review, approve, restore, recorded | 🟡 admin reinstate/purge endpoints, no workflow or approval |
+
+Rules every enforcement action follows (source): **scoped, authenticated actions, with reason codes, audit trails,
+expiry times and administrator override**. *"OPALAVA should not be able to silently alter email content or delete
+customer messages."* Therefore the OPALAVA decision API (`C-08`) can only invoke the five enforcement actions
+(§5.2). It has no endpoint that edits message content or deletes messages. Purging quarantined mail stays an
+administrator action, recorded in the audit log. Delivered in WP 4.4 (actions), WP 4.5 (case review) and
+`policy_actions` (§3.8).
+
+### 5.6 Additional security controls (Blueprint B §7.5)
+
+| # | Control (source) | Prototype | Work package |
+|---|------------------|-----------|--------------|
+| 1 | MFA for administrators | ⬜ (admin uses a static token) | WP 2.8 |
+| 2 | RBAC and least privilege | ⬜ | WP 2.8 |
+| 3 | Scoped API keys | 🟡 full / sending-only / domain-scoped | WP 2.12 |
+| 4 | Separate sending and administrative credentials | ✅ sending-only keys; `ADMIN_TOKEN` is separate from tenant keys | WP 2.8 (replace the token with admin users) |
+| 5 | Short-lived access tokens | ⬜ API keys never expire; no console sessions | WP 2.8 (sessions), WP 2.12 (key expiry) |
+| 6 | Encrypted DKIM private keys | ⬜ plain text | WP 1.7, `S-09` |
+| 7 | KMS-backed encryption where available | ⬜ | WP 1.7, `D-06` |
+| 8 | Signed webhook payloads | ✅ HMAC with timestamp | — |
+| 9 | Webhook replay protection | 🟡 timestamp is signed; receivers are not told a tolerance window, and no event ID is guaranteed unique per delivery | WP 2.3: documented 5-minute window and unique delivery IDs |
+| 10 | Attachment malware scanning | ⬜ type blocking only | WP 4.12 |
+| 11 | SSRF protection when fetching remote attachments | N/A today (attachments must be inline base64) | WP 4.12: required before any URL-based attachment `path` is supported (Resend compatibility, WP 2.7) |
+| 12 | HTML sanitization | 🟡 template variables HTML-escaped by default | WP 4.12: sanitise console previews and inbound HTML |
+| 13 | Audit logging | 🟡 security events only, mutable | WP 4.10 |
+| 14 | Backup encryption | ⬜ | WP 1.7 |
+| 15 | Secrets rotation | ⬜ | WP 1.7, WP 4.6 (DKIM) |
+| 16 | Rate limiting at multiple levels | 🟡 per key only | WP 2.12: per IP, per key, per tenant, per stream, per recipient domain |
+
+**GDPR and European operations (source):** *"implement data minimization, retention controls, data export, deletion
+workflows, data processing agreements and appropriate EU/EEA data residency options."* → WP 2.14 (retention), WP 3.12
+(data export and deletion workflows, data subject rights), `L-03` (DPA), `D-05` (EU/EEA residency), `L-07`.
+
+**Content stays out of security telemetry (source):** *"keep customer email content out of general security telemetry
+unless the customer has explicitly enabled an appropriate inspection feature. Security metadata is often sufficient for
+abuse detection."* Prototype check: ✅ security events carry metadata only (attachment filename, link host, email ID,
+counts), never subject or body. This is now a design rule for every OPALAVA payload (`C-07`). Content inspection, if
+offered, is an opt-in tenant setting.
+
 ## 6. Technology stack
 
-| Component | Target technology | Prototype today | Migration note |
-|-----------|-------------------|-----------------|----------------|
-| Frontend | Next.js, React, TypeScript, Tailwind | Single-file console (`public/index.html`) | Rebuild console as a Next.js app against the same REST API |
-| Backend | NestJS | Fastify + TypeScript services | Services in `src/services/` are framework-free; wrap them in NestJS modules (one per module in §2) |
-| Database | PostgreSQL through BAUTA | SQLite (`node:sqlite`) | Schema in `src/db.ts` is portable SQL; move to migrations (Prisma or TypeORM), add row-level tenant isolation |
-| Queue | Redis + BullMQ | Database-backed queue | One BullMQ queue per concern (send, webhook, broadcast fan-out, automation); delayed jobs for scheduling |
-| Email rendering | React Email | Mustache-style templates | Add React Email as a second template engine; keep variable templates for the API |
-| SMTP transport | Postfix or provider adapters | Nodemailer adapters (SES, SMTP, direct MX) | Phase 5: dedicated outbound MTA layer, **initially Postfix** (Blueprint B §5), behind the transport interface of §3.7 |
-| Analytics | ClickHouse (as volume grows) | SQL aggregates on the events table | Dual-write events to ClickHouse once events pass ~10M/month |
-| File storage | BAUTA storage | Base64 in database | Attachments and raw `.eml` archive to object storage |
-| Infrastructure | Hetzner + DeployPro | Single process | Separate API, worker and MTA roles (already supported: `ROLE=api|worker`) |
-| Security | OPALAVA | Built-in rules + event forwarding | See §5 |
-| Monitoring | OpenTelemetry + Prometheus | Fastify logs | Traces per email id; metrics: queue depth, send latency, provider errors, bounce/complaint rates |
+Source: [Blueprint B §10](./source/B-blueprint.md#10-technology-stack-and-implementation-choices). *"This stack is
+designed to fit your existing technology direction without making the email platform dependent on any one existing
+application."*
+
+| Layer | Recommended technology (source) | Role (source) | Prototype today | Migration note |
+|-------|---------------------------------|---------------|-----------------|----------------|
+| Dashboard | Next.js + React + TypeScript | Customer console | Single-file console (`public/index.html`) | `apps/dashboard/` against the same REST API (WP 2.5) |
+| Styling | Tailwind CSS + shadcn/ui | Interface | Hand-written CSS | With the dashboard rebuild |
+| Backend | NestJS | API and application logic | Fastify + TypeScript services | Framework-free services in `src/services/` wrapped as NestJS modules (§3.3) |
+| Database | PostgreSQL | Transactional data | SQLite (`node:sqlite`) | Migrations in `database/migrations/`; RLS (§3.8). EIP's own database by default (BAUTA decision below) |
+| Queue | Redis + BullMQ | Asynchronous processing | Database-backed queue | One queue per concern (send, webhook, campaign fan-out, automation); delayed jobs for scheduling |
+| Rendering | React Email | Email templates | Mustache-style templates | React Email as a second engine; variable templates kept for the API |
+| SMTP | Postfix | MTA and SMTP transport | Nodemailer adapters (SES, SMTP, direct MX) | Phase 5 MTA layer behind the transport interface (§3.7) |
+| Provider integration | SES, Postmark, SMTP adapters | Managed delivery | SES (via SMTP), generic SMTP, direct MX, log | `EmailTransport` adapters (WP 2.6) |
+| Analytics | ClickHouse | High-volume events | SQL aggregates on `email_events` | Dual-write once events pass ~10M/month (WP 4.1) |
+| Object storage | S3-compatible storage | Attachments | Base64 in the database | EIP-owned bucket by default (`I-03`) |
+| Authentication | Native identity integration | User access | API keys only | Built-in users, sessions and MFA (WP 2.8); optional BAUTA federation (`C-04`) |
+| Monitoring | OpenTelemetry + Prometheus | Metrics and tracing | Fastify logs | Traces per email ID; queue depth, latency, provider errors, bounce/complaint rates (`I-06`) |
+| Logging | Loki or compatible log system | Centralized logs | stdout | `I-10` |
+| Infrastructure | Docker + Kubernetes when justified | Deployment | Single process with `ROLE=api|worker` | Docker images and Compose first; Kubernetes only when scale justifies it (`D-20`); hosting on Hetzner (`A-04`) |
+| Provisioning | DEPLOYPRO | Installation and lifecycle | — | `email-platform-stack` package (§6.2) |
+| Security | OPALAVA | Threat intelligence and enforcement | Built-in rules + signed event forwarding | §5 |
+
+**Architectural decision: BAUTA compatibility (source).** *"I recommend making the email platform independently
+deployable with its own PostgreSQL database and storage by default."* An optional BAUTA integration provides:
+
+- Shared identity federation.
+- Organization management.
+- Approved file storage.
+- Service-to-service authentication.
+- Enterprise application integration.
+
+*"Do not put every email message, delivery event and campaign record into BAUTA's core database. BAUTA should remain a
+platform integration, not a mandatory dependency. This preserves product independence and makes the email platform
+easier to sell and deploy."*
+
+This replaces Brief A's "PostgreSQL through BAUTA" and "BAUTA storage" rows, and settles the recommended answer to
+`D-11`: EIP owns its database and storage. What remains for the product owner is only whether the managed-cloud
+Postgres *runs on* BAUTA-operated infrastructure. The five optional integrations are `C-01`–`C-04` and `C-11`.
+
+### 6.0 ADR-005: baseline engineering decisions to freeze (Blueprint B §18)
+
+*"I would record these as the baseline engineering decisions."* Status: **proposed for freezing**. Each row is frozen
+when the product owner confirms it (`D-01`). Most rows confirm decisions already in this plan.
+
+| Architecture decision | Baseline (source) | Consistent with | Open point |
+|-----------------------|-------------------|-----------------|------------|
+| Product | Independent proprietary email platform | ADR-002 | — |
+| Primary backend | NestJS | §3.3 | `D-01` |
+| Primary database | PostgreSQL | §3.8 | `D-11` (hosting only) |
+| Queue | Redis + BullMQ | §6 | — |
+| Frontend | Next.js | §2.1 | — |
+| Email rendering | React Email | §2.3 | `D-04` (visual builder) |
+| Initial delivery | Amazon SES + provider abstraction | ADR-001, §3.7 | `D-05` (region) |
+| SMTP infrastructure | Postfix, progressively introduced | ADR-001 Option B, WP 5.1 | — |
+| Compatibility | Resend-compatible API | ADR-002, §3.6 | `D-10` |
+| Security | OPALAVA integration | §5 | `D-19` |
+| Backend integration | Optional BAUTA integration | §6 BAUTA decision | `C-01` |
+| Deployment | DEPLOYPRO | §6.2 | `C-05`, `C-10` |
+| Commercial model | SaaS + annual self-hosted + enterprise | §9 | `B-01`, `B-06` |
+| Architecture | Modular monolith, independently scalable workers | ADR-003, ADR-004 | — |
+| Data isolation | Tenant isolation and RLS | §3.8 | — |
+| Ownership | Proprietary, closed-source | ADR-002 | — |
+
+*"These decisions fit the broader architecture you have established for BAUTA, OPALAVA and DEPLOYPRO."*
 
 ### 6.1 Requirements from the three operating models
 
@@ -878,6 +1253,128 @@ admin API.
 - **Licensing.** Licence key checked offline (a signed licence file with expiry, volume and feature entitlements), so
   installs without internet access still work.
 - **Telemetry.** Opt-in only for self-hosted, and none for private enterprise unless contracted.
+
+### 6.2 Deployment editions and DEPLOYPRO (Blueprint B §9)
+
+Source: [Blueprint B §9](./source/B-blueprint.md#9-deployment-architecture--deploypro-integration). *"This is where
+your platform can distinguish itself commercially."* DEPLOYPRO already lets customers buy software and run it on their
+own servers; the email platform uses that capability. Three deployment editions:
+
+#### 6.2.1 Managed cloud edition — *Primary launch edition*
+
+You host and manage everything.
+
+```
+Customer application
+        ↓
+Managed email API
+        ↓
+Your shared processing infrastructure
+        ↓
+Delivery providers and SMTP infrastructure
+```
+
+Benefits (source): centralized upgrades · shared infrastructure · centralized billing · lower customer operational
+burden · easier onboarding.
+
+*"Use tenant isolation and per-tenant quotas to prevent one customer from affecting another."* Prototype: ✅
+per-account quotas and rate limits; 🟡 one shared queue and worker pool, so a large tenant can still delay others
+(fixed by per-stream and per-tenant queue fairness, WP 2.1 and 2.11).
+
+#### 6.2.2 Self-hosted edition — *Major product differentiator*
+
+Customers purchase the software through your platform and deploy it on their own servers.
+
+```
+                 Customer purchases annual licence
+                                ↓
+                       DEPLOYPRO provisioning
+                Installation, configuration and updates
+                                ↓
+  Customer server                        Email installation
+  Hetzner, AWS, VPS or private cloud     API, workers, database, queues and dashboard
+                                ↓
+                    Optional delivery connection
+           Customer SMTP · External provider · Own SMTP
+```
+
+*"The customer owns their server and controls their data. Your licence system controls the software entitlement."*
+
+What must be provided (source), with the work that delivers it (all within WP 4.7 unless stated):
+
+| # | Provision (source) | Delivered by |
+|---|--------------------|--------------|
+| 1 | Installation wizard | Setup wizard in the dashboard, first-run flow |
+| 2 | Server compatibility checks | Pre-install checker (CPU, RAM, disk, ports 25/587/443, OS, Docker) against §6.2.4 sizes |
+| 3 | Automated environment configuration | `email-platform-stack` generates `.env` and secrets on the server |
+| 4 | Database setup and migrations | Migration runner with a check before every upgrade |
+| 5 | SMTP configuration | Delivery connection step: customer SMTP, external provider or own SMTP (§3.7 delivery modes) |
+| 6 | SSL certificates | ACME automation in the reverse proxy |
+| 7 | DNS verification | Same domain verification as the cloud (WP 1.2), plus checks for the installation's own hostnames |
+| 8 | Backup scheduling | Backup agent with encrypted, scheduled backups and a restore test (release gate "Backup") |
+| 9 | Upgrade management | DEPLOYPRO upgrade channel with pre-upgrade backup and rollback |
+| 10 | Licence validation | Signed offline licence file (§6.1), annual expiry (`D-09`) |
+| 11 | Health monitoring | Monitoring agent, health endpoints, opt-in telemetry |
+| 12 | Disaster recovery | Documented and tested restore-to-new-server procedure |
+
+*"A customer should be able to deploy the platform without manually configuring every service."*
+
+**Important distinction (source):** *"DEPLOYPRO should provision and manage installations. It should not need
+unrestricted access to email content or customer credentials. Use a restricted deployment agent with signed deployment
+instructions, scoped credentials and a clear permission model."* Requirements for that agent (`C-10`):
+
+- It runs on the customer server and executes only instructions signed by DEPLOYPRO's release key.
+- It can install, upgrade, back up, roll back and report health. It has no command that reads message bodies,
+  attachments, the database contents or the customer's provider/SMTP credentials.
+- Its credentials are scoped to one installation and can be revoked by the customer.
+- Its permission model is documented and shown to the customer at install time.
+
+#### 6.2.3 Private enterprise edition
+
+For larger customers (source): dedicated application environment · dedicated database · dedicated Redis cluster ·
+dedicated sending IPs where justified · private provider credentials · private network connectivity · custom retention
+policies · enterprise SSO · advanced audit controls · optional customer-managed encryption keys · high-availability
+deployment.
+
+*"This could support banks, universities, government contractors, healthcare organizations and large software
+companies, subject to the relevant compliance requirements."* (`L-08`). Delivered in WP 5.4; enterprise SSO and
+customer-managed keys in Phase 6 (WP 6.4, WP 6.8).
+
+#### 6.2.4 Infrastructure sizing
+
+*"These are illustrative initial planning sizes, not guaranteed capacity figures."*
+
+| Environment | Initial suggested resources |
+|-------------|-----------------------------|
+| Development | 2–4 vCPU, 4–8 GB RAM |
+| Small production | 4–8 vCPU, 8–16 GB RAM |
+| Medium production | 8–16 vCPU, 16–32 GB RAM |
+| Enterprise | Independently sized clusters |
+
+*"Email throughput depends on message size, provider throttling, recipient domains, queue configuration and worker
+performance. Benchmark with realistic workloads before publishing sending limits."* No sending limit is published for
+any edition until the performance release gate (§8.7) has run on that size (WP 4.14).
+
+#### 6.2.5 DEPLOYPRO package: `email-platform-stack`
+
+A dedicated deployment package containing (source), with the prototype role that maps to each:
+
+| Component (source) | Prototype equivalent |
+|--------------------|----------------------|
+| API container | `ROLE=api` |
+| Dashboard container | served by the API (`public/index.html`) |
+| Queue worker container | `ROLE=worker` |
+| Scheduler container | inside the worker loop |
+| Webhook worker container | inside the worker loop |
+| PostgreSQL configuration | SQLite file |
+| Redis configuration | — |
+| Reverse proxy | — |
+| SMTP transport configuration | `DELIVERY_PROVIDERS`, `SMTP_*`, `SES_*` env vars |
+| Monitoring agent | — |
+| Backup agent | — |
+
+*"Use versioned images and signed releases. Customer upgrades should support pre-upgrade backups, database migration
+checks and rollback procedures."* (`I-07`, `C-10`, WP 4.7).
 
 ## 7. Deliverability requirements
 
@@ -901,26 +1398,98 @@ gates the commercial launch.
 customer experience without first having to build a sending reputation. Add other relays as fallback, then move
 volume to the own MTA tenant by tenant once IPs are warmed.
 
+### 7.1 Legal, compliance and operational requirements (Blueprint B §13)
+
+*"Because you will operate an email delivery service, this is a core part of the product rather than an afterthought."*
+Compliance programme (source), with owners in the register:
+
+| Area | Required work (source) | Register / WP |
+|------|------------------------|---------------|
+| GDPR | Data processing agreements, retention and data subject rights | `L-03`, `L-07`, `D-07`, WP 2.14, WP 3.12 |
+| Sender authentication | SPF, DKIM and DMARC | §7 rows 1–3 |
+| Marketing compliance | Consent, unsubscribe and suppression management | `L-02`, WP 3.2, 3.4 |
+| Abuse prevention | Anti-spam policies and complaint response | `L-01`, §5, `B-05` |
+| Privacy | Clear tracking and privacy controls | WP 3.13 (tracking opt-out per domain/stream, privacy notice text), `L-09` |
+| Security | Incident response and security audit programme | `L-10`, release gate "Security" (§8.7) |
+| Infrastructure | Data residency and subprocessor transparency | `D-05`, `L-03` (public sub-processor list) |
+| Enterprise | Security questionnaires and contractual controls | `L-08`, `B-04` |
+
+**Gmail bulk-sender requirements (source):** SPF, DKIM and DMARC, proper alignment, TLS, valid DNS and one-click
+unsubscribe for applicable marketing messages; spam complaint threshold below 0.3%.
+
+| Requirement | Prototype |
+|-------------|-----------|
+| SPF, DKIM, DMARC | ✅ generated and verified (§7) |
+| Proper alignment | ✅ DKIM `d=` is the customer domain; 🟡 SPF alignment depends on the return-path domain (VERP subdomain on the customer domain, `N-03`) |
+| TLS | 🟡 provided by SES/relays; own MTA must enforce opportunistic TLS (WP 5.1) |
+| Valid DNS (forward and reverse) | 🟡 domain checks ✅; PTR for own IPs Phase 5 (`I-04`) |
+| One-click unsubscribe (RFC 8058) | ✅ on broadcasts |
+| Complaint rate below 0.3% | ✅ auto-suspend above 0.3% (≥300 sends); internal target below 0.1% |
+
+**Operational addresses and processes (source):** `abuse@` and `postmaster@` on the platform domain (`B-05`, `N-06`);
+a public acceptable-use policy (`L-01`); a published security contact (`L-09`, for example `security.txt`); a
+documented incident response process (`L-10`); a process for investigating complaints and compromised accounts (WP
+4.5).
+
+*"Do not automatically equate an open or click event with proof of consent or genuine human engagement."* EIP never
+uses open or click events as consent records. Consent is captured explicitly (double opt-in, WP 3.4), and opens and
+clicks are reported with their signal-quality caveat (§2.7).
+
 ## 8. Roadmap
 
 Each phase lists work packages (WP). The prototype already covers some of them; the production build reimplements
 them on the target stack, carrying over the prototype's tests.
 
+### 8.0 Programme structure: six stages and the 24-week schedule (Blueprint B §11)
+
+Source: [Blueprint B §11](./source/B-blueprint.md#11-development-roadmap). *"I recommend a six-stage development
+programme, with a working production release before attempting to build every advanced feature."* Brief A's five
+phases (§8 below) remain the work-package structure. Each phase maps to a stage, and the items each stage names
+are all assigned to work packages:
+
+| Stage (source) | Weeks (source) | Stage contents (source, complete) | Plan phase and WPs |
+|----------------|----------------|-----------------------------------|--------------------|
+| **Stage 1 — Core infrastructure** *(Foundation)* | 1–4: *Core infrastructure and API* | Repository and project structure · Tenant management · Authentication and API keys · Email sending API · PostgreSQL schema · Redis queues · First delivery provider · Domain verification and DKIM · Message logs | Phase 0 (0.1–0.11) and Phase 1 (1.1–1.7); **Redis queues pulled forward** from WP 2.1 (queue core in Stage 1, DLQ replay and fairness in Stage 2); message logs = WP 1.8 |
+| **Stage 2 — Developer platform** | 5–8: *Developer experience and compatibility* | Resend-compatible API · SDK and documentation · Idempotency · Batch and scheduled email · Webhooks · Template management · Developer dashboard · API usage reporting | Phase 2 (2.1–2.14), idempotency and batch hardened from WP 1.3, templates from WP 1.4; documentation site and API usage reporting = WP 2.13 |
+| **Stage 3 — Commercial email platform** | 9–12: *Campaigns, templates and billing* | Campaign management · Contacts and segmentation · Visual template builder · Marketing automation · Subscription and billing · Customer onboarding · Sending quotas and usage metering | Phase 3 (3.1–3.13); billing = WP 3.9, customer onboarding = WP 3.10, quotas and metering = WP 3.11 |
+| **Stage 4 — Security and intelligence** | 13–16: *OPALAVA security integration* | OPALAVA integration · Abuse detection · Reputation monitoring · Account protection · Attachment and URL inspection · Security event management · Automated containment | Phase 4: 4.1, 4.2, 4.4–4.6, 4.10–4.14 |
+| **Stage 5 — Infrastructure independence** | 17–20: *DEPLOYPRO self-hosted edition*; 21–24: *Private SMTP and advanced infrastructure* | Own SMTP cluster · Dedicated sending IP management · Provider routing · Self-hosted deployment · DEPLOYPRO integration · Inbound email · Private enterprise deployments | WP 4.3 (provider routing), 4.7 (self-hosted), 4.8, and Phase 5 (5.1–5.5) |
+| **Stage 6 — Advanced capabilities** | not scheduled | AI-assisted deliverability intelligence · Intelligent routing · Advanced workflow automation · Enterprise SSO · Advanced analytics · Multi-region deployment · Enterprise SLA and compliance programme | Phase 6 (6.1–6.8, new) |
+
+*"These are planning estimates for an initial development programme, not a guarantee of production readiness.
+Security, deliverability and integration testing may extend the schedule."* The schedule's start date (week 1) is
+set when Phase 0's naming and specification work packages (0.6–0.11) are done (§13). A stage ends when its release
+gates (§8.7) pass, not when its weeks run out (rule 3).
+
+Two consequences of adopting the schedule:
+
+- **Phase 4 is split.** Its security work runs in weeks 13–16 (Stage 4). Its routing, self-hosted and customer-managed
+  delivery work (WPs 4.3, 4.7, 4.8) runs in weeks 17–20 (Stage 5).
+- **Ordering inside Stage 5** follows the schedule: the self-hosted edition first, then private SMTP (decision `D-18`,
+  §1.3).
+
 ### Phase 0 — Foundations (prerequisite)
-**Outcome:** the team can build and deploy the target stack.
+**Outcome:** the team can build and deploy the target stack. *(Stage 1, before week 1 and weeks 1–4.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
-| 0.1 | Decide repo layout: monorepo (Nx/Turborepo) with `apps/api` (NestJS), `apps/console` (Next.js), `apps/worker`, `packages/core` (ported services) | `D-01`, `D-02` |
-| 0.2 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (BAUTA), Redis, object storage | `C-01`, `C-05`, `I-01`–`I-03` |
+| 0.1 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | `D-01`, `D-02` |
+| 0.2 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | `C-01`, `C-05`, `I-01`–`I-03` |
 | 0.3 | CI: typecheck, tests, migrations, container build, deploy to staging | `A-07` |
 | 0.4 | Secret management in place; no secrets in repo or register | `D-06` |
-| 0.5 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | `I-06` |
+| 0.5 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | `I-06`, `I-10` |
+| 0.6 | **Product name settled** before implementation (closing recommendation, §1.3): brand distinct from BAUTA and OPALAVA | `D-03`, `L-06`, `B-07` |
+| 0.7 | **Private repository** created (example `ICOFCUCAM/email-infrastructure`) with the §3.9 structure and engineering policy; prototype code ported per the §3.9 mapping | 0.6, `A-10`, `D-02` |
+| 0.8 | **Architecture specification** in `docs/architecture/`: planes (§3.0, ADR-004), NestJS modules (§3.3), worker services and their queues, ADR-001…005 | 0.7 |
+| 0.9 | **API contracts** in `packages/api-contracts/`: OpenAPI for `/v1` and `/api/resend/v1`, webhook payloads, error shapes; contract tests generated from them | 0.8, `D-10` |
+| 0.10 | **Database schema** in `database/migrations/`: the §3.8.1 entities with `organization_id` everywhere, RLS policies and their pooled-connection tests | 0.8 |
+| 0.11 | **Milestone acceptance criteria:** per-stage acceptance (this section) and the release-gate evidence template (§8.7) agreed before agents start implementing | 0.8 |
 
-**Exit:** a "hello world" NestJS API and Next.js console deploy to staging from CI.
+**Exit:** a "hello world" NestJS API and Next.js console deploy to staging from CI, and WPs 0.6–0.11 are signed off by
+the product owner.
 
 ### Phase 1 — Email API, authentication, domains, templates, delivery
-**Outcome:** a functional Resend alternative.
+**Outcome:** a functional Resend alternative. *(Stage 1, weeks 1–4.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
@@ -930,6 +1499,8 @@ them on the target stack, carrying over the prototype's tests.
 | 1.4 | Templates with versions and preview; React Email engine | `D-04` |
 | 1.5 | SES adapter in production mode; SNS feedback endpoint | `A-01`, `A-02`, `S-01`, `S-02` |
 | 1.6 | First internal tenant (one group application) live on EIP | `B-03` |
+| 1.8 | **Message logs:** per-message record with status, recipients, provider, attempts and event timeline; list and search API (prototype: `GET /v1/emails/:id`, `/v1/activity`) | 1.3 |
+| 1.9 | **Redis queue core** (pulled forward from WP 2.1 per Stage 1): BullMQ send queue with retries and jitter; durable acceptance (outbox) | `I-02` |
 | 1.7 | **Security baseline (§5.1):** TLS for every endpoint; encryption at rest for the database, backups and object storage; envelope encryption for DKIM private keys and webhook secrets; Postgres row-level security by tenant; input validation retained from the prototype | `S-09`, `I-08` |
 
 **Acceptance:** an email sent through the API from a verified domain arrives in Gmail and Outlook inboxes with SPF, DKIM
@@ -937,7 +1508,7 @@ and DMARC all `pass`. A hard bounce from SES suppresses the address within one m
 features are ported and green.
 
 ### Phase 2 — SMTP relay, queues, retries, webhooks, logs
-**Outcome:** production-grade transactional email.
+**Outcome:** production-grade transactional email. *(Stage 2, weeks 5–8.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
@@ -952,6 +1523,8 @@ features are ported and green.
 | 2.9 | **SDKs (Layer B):** OpenAPI spec; `@<brand>/sdk` for Node.js/TypeScript first, then Python, PHP, Go, Ruby, Java, .NET, Rust; compatibility adapter guide for official Resend SDKs | `D-10`, `D-13` |
 | 2.11 | **Transactional/marketing isolation (§2.2):** message streams with separate queues, worker pools, routes/IP pools, reputation tracking, quotas and containment; tracking off for authentication email | 2.1, `D-14` |
 | 2.12 | **API security (§5.1):** fine-grained API scopes; optional HMAC request signing; API key expiry and rotation reminders | 2.8 |
+| 2.13 | **Documentation and API usage reporting:** `apps/documentation/` (API reference from the contracts, guides, SDK docs); `api_requests` log; per-key and per-tenant usage reports in the dashboard and API | 0.9, 2.5 |
+| 2.14 | **Retention policies (§3.8.3):** configurable per plan and per installation for bodies, attachments, events and logs; automatic purge jobs; extended retention as a paid add-on (§9.3) | `D-07` |
 | 2.10 | **Migration toolkit (Layer C):** key, domain, template and history import; env-var conversion; framework examples; validation and test sending | 2.7, `A-09` |
 
 **Acceptance (isolation):** while a 500,000-recipient broadcast is sending, and again while the marketing stream is
@@ -971,7 +1544,7 @@ delivered at least once with valid signatures. Load test: sustained 100 emails/s
 <150 ms, queue drains.
 
 ### Phase 3 — Contacts, campaigns, segmentation, automation
-**Outcome:** a marketing email platform.
+**Outcome:** a marketing email platform. *(Stage 3, weeks 9–12.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
@@ -982,6 +1555,11 @@ delivered at least once with valid signatures. Load test: sustained 100 emails/s
 | 3.5 | **Template Studio visual builder (§2.3):** drag-and-drop components; headers, footers and buttons; responsive layouts; image and attachment support | `D-04`, `I-03` |
 | 3.6 | **Campaign completion (§2.4):** A/B testing; campaign throttling (send rate per campaign); CSV upload with column mapping; campaign performance reporting (rates, link-level clicks, A/B results, export) | 3.2 |
 | 3.7 | **Automation completion (§2.5):** conditions on later events and goal exits; step retries; rate limits; cancellation of a single run and cancellation by event; per-step execution history | 3.3 |
+| 3.9 | **Subscription and billing:** plans as data, subscriptions, invoices, payment provider, dunning, plan changes | `B-02`, `S-07` |
+| 3.10 | **Customer onboarding:** self-service signup, email verification, KYC for paid tiers and higher limits, guided domain setup, first-send checklist | `L-04`, 3.9 |
+| 3.11 | **Sending quotas and usage metering:** `usage_records`, separately metered overage, plan limits aligned with §9.1 (Scale tier, projects) | `B-01`, `D-22`, 3.9 |
+| 3.12 | **Data subject rights (GDPR):** per-tenant data export; deletion workflows for a contact, a recipient address and a whole tenant, propagated to backups by retention | `L-07`, 2.14 |
+| 3.13 | **Privacy controls:** open/click tracking switchable per domain and stream; tracking disclosure text; no tracking on authentication email (§2.2) | `L-09` |
 | 3.8 | **Template Studio developer builder (§2.3):** HTML and CSS editing with CSS inlining; test rendering and test sends of any version; preview across email clients | 1.4, `D-16` |
 
 **Acceptance:** a 50,000-contact broadcast to a segment completes within 30 minutes, honours suppressions and
@@ -989,19 +1567,23 @@ unsubscribes, and reports per-broadcast stats. A welcome sequence triggered by `
 schedule.
 
 ### Phase 4 — Deliverability intelligence, multi-provider routing, OPALAVA protection
-**Outcome:** advanced email infrastructure.
+**Outcome:** advanced email infrastructure. *(Stage 4, weeks 13–16; WPs 4.3, 4.7, 4.8 in Stage 5, weeks 17–20.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
 | 4.1 | ClickHouse event pipeline; analytics by mailbox provider, domain, tag, campaign; **open/click signal quality** (machine opens and scanner clicks classified and reported separately, §2.7) | `I-05` |
 | 4.2 | Google Postmaster Tools and Microsoft SNDS ingestion; DMARC aggregate (RUA) report parsing | `A-05`, `A-06`, `N-04` |
 | 4.3 | **Transport selection engine:** a router that evaluates all eight inputs of §3.7 (customer policy, availability, message type and permitted route, domain/IP reputation, capacity and throttling, geographic/regulatory requirements, cost policy, delivery history), with an explainable decision log per message | 2.6, 4.1, 4.2, `D-14` |
-| 4.4 | **OPALAVA Email Security Intelligence (§5.2):** API protection, abuse intelligence, threat detection and response-control signals to OPALAVA; the **Email Platform Enforcement Layer** with all five actions (Allow, Rate-limit, Quarantine, Block, Alert) at message, key, domain, campaign, stream and tenant scope; OPALAVA decision API | `C-07`–`C-09` |
-| 4.5 | Abuse review console for operators; tenant risk score | 4.4 |
+| 4.4 | **OPALAVA Email Security Intelligence (§5.2):** API protection, abuse intelligence, threat detection and response-control signals to OPALAVA; the **Email Platform Enforcement Layer** with all five actions (Allow, Rate-limit, Quarantine, Block, Alert) at message, key, domain, campaign, stream and tenant scope; OPALAVA decision API; every action scoped and authenticated, with reason code, audit trail, expiry and administrator override; no content alteration or deletion by OPALAVA (§5.5); security policy engine (`D-19`) | `C-07`–`C-09`, `D-19` |
+| 4.5 | **Security event management:** abuse review console for operators; `abuse_cases` linking events and `policy_actions`; tenant risk score; controlled restoration workflow (§5.5 step 8); complaint and compromised-account investigation process (§7.1) | 4.4 |
 | 4.6 | DKIM key rotation | 1.2 |
 | 4.10 | **Immutable audit log (§5.1):** append-only, hash-chained record of security and administrative actions (user, key, domain, plan, enforcement, admin operations), exported to write-once storage | `I-09` |
 | 4.8 | **Customer-managed delivery mode:** tenants add their own provider or SMTP credentials (encrypted at rest), verified on save, routed through the same pipeline with the same suppression, abuse and event normalisation | 2.6, `S-08` |
-| 4.7 | **Self-hosted edition v1:** single-tenant profile, licence files, signed images, DeployPro install/upgrade manifest, admin setup wizard | `D-09`, `C-10`, `I-07` |
+| 4.7 | **Self-hosted edition v1 (§6.2.2):** single-tenant profile; the 12 provisions (installation wizard through disaster recovery); annual licence files; `email-platform-stack` package with signed, versioned images; pre-upgrade backup, migration checks and rollback; restricted deployment agent | `D-09`, `C-10`, `I-07` |
+| 4.11 | **OPALAVA detectors (§5.4):** emit the signals for all ten detectors, including the new `api_requests`, tenant-isolation, SMTP-abuse and billing-abuse events; metadata only, never content | 4.4, 2.13 |
+| 4.12 | **Attachment and URL inspection (§5.6):** malware scanning, URL reputation (`C-09`), SSRF-safe fetching for remote attachments, HTML sanitisation | `C-09` |
+| 4.13 | **Account protection:** account-takeover signals (new device or location, MFA changes), forced re-authentication, key-scoped suspension, customer security notifications | 2.8, 4.4 |
+| 4.14 | **Performance benchmarks:** load and burst tests on each §6.2.4 size with realistic workloads; sending limits published only from these results | 2.1 |
 
 **Acceptance:** an attacker scenario (compromised key, spam burst with phishing links) is detected and the account
 suspended within 5 minutes, with no more than 1% of the burst delivered. Delivery dashboards show Gmail, Outlook and
@@ -1009,7 +1591,7 @@ Yahoo separately. A customer can install the self-hosted edition with DeployPro 
 send mail in under one hour, and upgrade it to the next release without data loss.
 
 ### Phase 5 — Dedicated IPs, self-hosted SMTP clusters, inbound email, enterprise
-**Outcome:** an independent email infrastructure provider (ADR-001 Option B), and the private enterprise model.
+**Outcome:** an independent email infrastructure provider (ADR-001 Option B), and the private enterprise model. *(Stage 5, weeks 21–24 and beyond.)*
 
 | WP | Work | Depends on |
 |----|------|-----------|
@@ -1022,26 +1604,125 @@ send mail in under one hour, and upgrade it to the next release without data los
 **Acceptance:** at least 30% of group volume moved from SES to the own MTA, with inbox placement no worse than SES
 (seed-list tests) and complaint rate below 0.1%.
 
+### Phase 6 — Advanced capabilities (Blueprint B Stage 6)
+**Outcome:** enterprise-grade and intelligent platform. Not scheduled in the 24-week plan.
+
+| WP | Work (source item first) | Depends on |
+|----|--------------------------|-----------|
+| 6.1 | **AI-assisted deliverability intelligence:** anomaly detection on bounce/complaint/deferral patterns per mailbox provider; content and authentication advice per tenant | 4.1, 4.2 |
+| 6.2 | **Intelligent routing:** the transport selection engine (WP 4.3) learns from delivery history and reputation, within customer policy and the duplicate rule | 4.3, 5.2 |
+| 6.3 | **Advanced workflow automation:** multi-branch workflows, goals, cross-channel triggers, versioned workflows | 3.7 |
+| 6.4 | **Enterprise SSO:** SAML 2.0 and OIDC, SCIM provisioning, enforced MFA | 2.8, `C-04` |
+| 6.5 | **Advanced analytics:** cohort, engagement-quality and revenue attribution reports; data export to customer warehouses | 4.1 |
+| 6.6 | **Multi-region deployment:** EU and other regions with data residency per tenant; regional failover | `D-05`, `D-20` |
+| 6.7 | **Enterprise SLA and compliance programme:** contractual SLAs, ISO 27001 / SOC 2 readiness, sector requirements | `L-08`, `L-10`, `B-04` |
+| 6.8 | Optional customer-managed encryption keys (private enterprise, §6.2.3) | 1.7, `S-09` |
+
+### 8.7 Production validation and release gates (Blueprint B §14)
+
+*"I would not permit the platform to become commercially available simply because the dashboard and API work. Create
+a mandatory release-gate programme."* No edition is offered commercially until every gate below passes, with recorded
+evidence (test output, report or signed-off check). Gates apply per release, and the first time at the end of Stage 2
+for the managed-cloud API.
+
+| Validation area | Release requirement (source) | How it is verified in this plan | Prototype evidence |
+|-----------------|------------------------------|--------------------------------|--------------------|
+| API correctness | All supported API contract tests pass | Contract tests generated from `packages/api-contracts` (WP 0.9) | 🟡 18 end-to-end tests |
+| Compatibility | Resend compatibility test suite passes | WP 2.7 suite, SDK versions per `D-10` | ⬜ |
+| Reliability | No acknowledged message loss under tested failure scenarios | Kill API/worker/Redis/Postgres mid-run; every `202`-acknowledged message is delivered or reported failed | ⬜ |
+| Idempotency | Duplicate requests do not produce duplicate sends within the supported window | Concurrent duplicate-key test; documented window (24 h) | 🟡 sequential duplicates ✅; concurrent race returns 500 (§3.4) |
+| Tenant isolation | Cross-tenant access tests pass | §3.8.2 tests, including pooled connections and service roles | 🟡 app-level scoping tested; no RLS |
+| Authentication | API key scope and revocation tests pass | Scope matrix and revocation tests | ✅ sending-only, domain-scoped and revoked keys tested |
+| Domain security | SPF, DKIM and DMARC validation | Verification tests and live checks | ✅ DKIM signature verified in tests; DNS checks mocked |
+| Deliverability | Verified test-domain delivery across major providers | Seed-list sends to Gmail, Outlook, Yahoo with `pass` results (Phase 1 acceptance) | ⬜ |
+| Abuse protection | Rate-limit and suspension tests pass | Rate-limit and auto-suspend tests; attacker scenario (Phase 4 acceptance) | ✅ auto-suspend and rate limits tested |
+| Queue reliability | Retry and dead-letter recovery verified | Retry schedule, DLQ and replay tests (WP 2.1) | 🟡 retries tested; no DLQ |
+| Backup | Successful restoration test | Restore into a clean environment, data checked | ⬜ |
+| Disaster recovery | Documented and tested recovery procedures | Runbook plus a timed drill against RTO/RPO (`D-21`) | ⬜ |
+| Performance | Sustained load and burst tests pass | Load tests per §6.2.4 size (WP 4.14); Phase 2 load acceptance | ⬜ |
+| Security | Independent penetration test and critical findings resolved | External pentest (`B-08`) | ⬜ |
+| Operations | Monitoring, alerting and incident procedures operational | Alert rules, on-call rota, incident runbook (`L-10`) | ⬜ |
+
+**Proposed initial service objectives** (source: *"engineering targets to validate, not existing service
+guarantees"*):
+
+- API availability: 99.9%.
+- Message acceptance latency: p95 below 300 ms under the agreed benchmark workload.
+- No acknowledged message loss during tested worker or process failures.
+- Queue recovery following temporary provider outages.
+- Documented recovery time and recovery point objectives (`D-21`).
+- Delivery event processing monitored separately from SMTP acceptance.
+
+*"Remember that you can control API availability and queue reliability much more directly than you can guarantee
+inbox placement. Recipient mail providers ultimately control acceptance and filtering."* No SLA offered to customers
+(`B-04`) covers inbox placement.
+
+> Note: Phase 2 acceptance sets p95 API latency below 150 ms at 100 emails/s. That is stricter than the 300 ms
+> objective and stays as an internal target. The 300 ms figure is the one that may be published.
+
 ## 9. Commercial model
 
-Prices and allowances are illustrative starting points. Final numbers depend on SES or provider fees, infrastructure
-cost and support load (`B-01`). The limits below are already in `src/config.ts`.
+Source: [Blueprint B §12](./source/B-blueprint.md#12-commercial-model) (supersedes the Brief A §7 tiers). *"I recommend
+a combination of SaaS subscriptions, usage-based billing, annual software licences and enterprise contracts. You should
+not rely exclusively on a per-email subscription."*
 
-| Plan | Price | Emails / month | Emails / day | Domains | Includes |
-|------|-------|---------------:|-------------:|--------:|----------|
-| Starter | $0 | 3,000 | 100 | 1 | API access, basic templates, delivery logs |
-| Developer | $19 | 50,000 | 5,000 | 10 | + webhooks, scheduling, automation, analytics, broadcasts |
-| Business | $79 | 250,000 | 50,000 | 50 | + higher limits, advanced automation, team management*, advanced analytics*, priority support* |
-| Enterprise | Custom | Custom | Custom | Custom | Dedicated IPs, private infrastructure, custom sending capacity |
+### 9.1 Managed cloud pricing (proposed)
 
-Beyond the cloud tiers, the two other operating models (§1.1) need their own pricing (`B-06`):
-**self-hosted licences** (for example annual per installation, tiered by volume, with upgrades and support) and
-**private enterprise contracts** (infrastructure, dedicated IPs, SLA and support).
+| Plan | Price | Emails / month | Includes (source) |
+|------|-------|---------------:|-------------------|
+| **Free** *(Developer entry)* | $0 / month | 3,000 | One project · API access · Basic templates · Delivery logs |
+| **Developer** | $19 / month | 20,000 | Multiple projects · Webhooks · Scheduling · API and SMTP access · Basic analytics |
+| **Business** *(Recommended commercial tier)* | $79 / month | 100,000 | Advanced templates · Campaign management · Automation · Advanced analytics · Team management · Priority support |
+| **Scale** | $249 / month | 500,000 | Advanced delivery routing · Higher throughput limits · Enhanced monitoring · Advanced integrations · Priority assistance |
+| **Enterprise** | Custom | Custom | Dedicated infrastructure · Custom sending capacity · Private deployment options · Enterprise security · SLA agreements · Custom support |
 
-\* Not built yet: team management (Phase 5), advanced analytics (Phase 4), support tooling (`B-05`).
+*"Proposed prices and email allowances. These must be validated against actual provider, infrastructure, support,
+payment and abuse-management costs before launch. Excess usage should be separately metered."* (`B-01`, WP 3.11).
 
-**Unit economics to confirm:** SES costs USD 0.10 per 1,000 emails plus data transfer (`B-01`; confirm current
-pricing). A full Developer plan (50k emails) therefore costs about USD 5 in delivery, before infrastructure.
+**Differences from the prototype's `PLANS` (`src/config.ts`), to fix in WP 3.11 once `B-01` is decided:**
+
+| Item | Prototype | Blueprint B |
+|------|-----------|-------------|
+| Plan names | starter, developer, business, enterprise | Free, Developer, Business, **Scale**, Enterprise |
+| Developer allowance | 50,000 / month | 20,000 / month |
+| Business allowance | 250,000 / month | 100,000 / month |
+| Scale | — | $249, 500,000 / month |
+| Unit of the free tier | 1 domain | **One project** (the prototype has no project concept: `D-22`) |
+| Automation and broadcasts | from Developer | from Business (campaign management, automation) |
+| Overage | hard stop at quota | separately metered excess usage |
+| Daily caps | 100 / 5,000 / 50,000 | not specified |
+
+### 9.2 Self-hosted licensing
+
+*"This should be a separate revenue stream."*
+
+| Licence | Suggested annual price |
+|---------|------------------------|
+| Self-hosted Starter | $499/year |
+| Self-hosted Professional | $1,499/year |
+| Self-hosted Business | $3,499/year |
+| Enterprise Private | Custom |
+
+Potential licence inclusions (source): software updates · security patches · deployment automation · documentation ·
+backup and restoration tools · technical support based on tier. *"Customers should pay separately for their server
+infrastructure and any external email delivery services."* The entitlement differences between the three paid tiers
+(volume, domains, features, support level) are not specified yet (`D-09`, `B-06`).
+
+### 9.3 Additional revenue
+
+Chargeable add-ons (source): dedicated IP addresses · additional sending capacity · premium analytics · advanced
+security modules · inbound email processing · extended retention · premium automation · managed migration · private
+installation and support.
+
+**Pricing principle (source):** *"Avoid charging customers simply to access basic security features such as
+authentication, abuse protection and unsubscribe handling."* Feature gating (`requireFeature`) must never gate SPF/DKIM/
+DMARC, API key scopes, abuse protection, suppression or unsubscribe handling. The prototype complies ✅.
+
+### 9.4 Unit economics to confirm
+
+SES costs USD 0.10 per 1,000 emails plus data transfer (`B-01`; confirm current pricing). A full Developer plan
+(20,000 emails) therefore costs about USD 2 in delivery, and a full Scale plan (500,000) about USD 50, before
+infrastructure, support, payment fees and abuse handling.
 
 ## 10. Prototype reference (what exists today)
 
@@ -1067,34 +1748,51 @@ pricing). A full Developer plan (50k emails) therefore costs about USD 5 in deli
 | Resend changes its API, or objects to the "Resend-compatible" claim | Compatibility breaks; legal risk | Pin a tested SDK version range, run the SDK suite in CI, legal review of naming (`L-05`) |
 | Self-hosted installs run old, vulnerable versions | Security incidents tied to the brand | Supported-version policy, signed releases, upgrade notices through DeployPro |
 | Option B migration hurts inbox placement | Customer churn | ADR-001 gates; per-tenant rollback to SES; SES kept as fallback |
+| The 24-week schedule (§8.0) is optimistic for this scope | Pressure to ship before gates pass | Stages end on release gates (§8.7), not dates; Stage 6 unscheduled; re-plan after Stage 1 with measured velocity |
+| Free and low tiers priced below real cost, or abused | Losses; reputation damage | Validate §9.1 against costs (`B-01`); KYC for paid tiers (`L-04`); metered overage; abuse thresholds |
+| OPALAVA or BAUTA unavailable | Sending stops if wired as a hard dependency | Availability rule (§4.1); local enforcement fallback (`D-19`); no live call on the persistence path |
+| Deployment agent compromise on a customer server | Customer data or credentials exposed | Restricted agent with signed instructions and no content access (§6.2.2, `C-10`) |
 
 ## 12. Open decisions
 
-Tracked as `D-*` rows in the register. The most blocking:
+Tracked as `D-*` rows in the register. The most blocking, in the order Blueprint B's closing recommendation implies:
 
-1. **`D-01` Stack confirmation:** Blueprint B §3.3 now recommends a NestJS modular monolith for the first production release (plus Next.js, Postgres and BullMQ). Confirm, so Phase 0 can start the port.
-2. **`D-03` Brand and domains:** final brand after trademark (`L-06`), domain and company-name (`B-07`) checks; until then *EIP*. Then API domain and platform SPF/bounce hostnames.
-3. **`D-11` Database boundary:** own Postgres for EIP (recommended, given the independence principle), hosted on BAUTA infrastructure or separately?
-4. **`C-01` BAUTA:** where it lives and what tenant identity it provides. No Supabase project named BAUTA is visible; an *Opalava* project exists (inactive).
-5. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
-6. **`D-09` Self-hosted licensing:** model (annual per installation, volume tiers) and when the self-hosted edition ships (planned: Phase 4).
-7. **`D-10` Resend compatibility scope:** which endpoints and SDKs, and at which version.
+1. **`D-03` Product name** — settle it first: *"Before implementation begins, there is one decision I would settle: the
+   actual product name."* Needs `L-06` (trademark) and `B-07` (company name, domains). Until then *EIP*.
+2. **`D-01` Freeze the baseline (ADR-005, §6.0):** the 16 baseline decisions of Blueprint B §18. Confirm, so Phase 0
+   can start.
+3. **`D-02` / `A-10` Private repository:** Blueprint B §15 recommends a new private repository (example
+   `ICOFCUCAM/email-infrastructure`) rather than continuing in `flyttmail`.
+4. **`D-11` Database hosting:** Blueprint B §10 settles that EIP owns its Postgres and storage. Open: does the
+   managed-cloud database run on BAUTA-operated infrastructure or separately?
+5. **`D-18` Stage 5 ordering:** self-hosted edition before own SMTP (schedule, recommended) or after it (§17).
+6. **`D-19` Security policy engine:** which enforcement actions run automatically and which need human approval;
+   behaviour while OPALAVA is unavailable.
+7. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
+8. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
+   custom); the entitlements per tier are still undefined.
+9. **`D-10` Resend compatibility scope:** which SDKs and versions.
+10. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
+    (inactive).
 
 ## 13. Pending input from the product owner
 
-Brief A has been received in full (§1–9). Blueprint B has been received through §7.2, *"OPALAVA integration"*,
-including its diagram.
+Brief A has been received in full (§1–9). Blueprint B has been received in full (§1–19 and the closing
+recommendation).
 Additions still expected:
 
-- [ ] **Blueprint B: the rest of §7.2, if any, and the sections after it**
-- [ ] Target launch dates per phase
-- [ ] Which group applications become the first internal tenants and their monthly volume
+- [ ] **Blueprint B §8.2: the rest of the tenant-isolation code block** (the screenshot ends after `key_hash` in
+      `api_keys`)
+- [ ] Start date for week 1 of the §8.0 schedule
+- [ ] Which group applications become the first internal tenants and their monthly volume (now including Arbeida)
+- [ ] Self-hosted licence entitlements per tier (§9.2)
 - [ ] Answers to the open decisions (§12)
 
 ## 14. Change log
 
 | Date | Change |
 |------|--------|
+| 2026-12-17 | v0.9: Blueprint B §7.3–19 and its closing recommendation added verbatim to `source/` (Blueprint B is now complete) and integrated. New: §1.3 recommended sequence, ordering conflict and "name first" step; §3.8 data architecture (15 entity areas mapped to the prototype schema, tenant isolation with RLS and pooled-connection tests, storage strategy, retention); §3.9 repository structure with a port map and the engineering policy (also How-to rule 3); §4.1 group structure (WANKONG, Arbeida) and the availability rule; §5.4 ten detectors, §5.5 enforcement flow (gap: the prototype suspends accounts, not keys, with no expiry), §5.6 sixteen controls, GDPR, and the content-out-of-telemetry rule (prototype complies); §6 stack table per §10 with the BAUTA decision; §6.0 ADR-005 baseline to freeze; §6.2 deployment editions, self-hosted provisions, restricted deployment agent, sizing and `email-platform-stack`; §7.1 compliance programme and Gmail requirements; §8.0 six stages and the 24-week schedule mapped to phases; Phase 6; §8.7 release gates and service objectives; §9 rewritten to the Blueprint B pricing with a diff against `src/config.ts`, self-hosted licences, add-ons; §15 references. WPs 0.6–0.11, 1.8, 1.9, 2.13, 2.14, 3.9–3.13, 4.11–4.14, 6.1–6.8 added; 0.1, 0.2, 4.4, 4.5, 4.7 expanded. Register: `D-18`–`D-22`, `A-10`, `I-10`, `N-06`, `C-11`, `L-07`–`L-10`, `B-08` added; `D-01`, `D-02`, `D-03`, `D-07`, `D-09`, `D-11`, `I-01`, `I-03`, `C-01`–`C-04`, `C-10`, `B-01`, `B-03`, `B-05`, `B-06` updated. |
 | 2026-12-17 | v0.8: Blueprint B §6–7.2 added verbatim to `source/` and integrated. New §2.1–2.7: the six console workspaces, transactional email (with the stream-isolation design), Template Studio (visual and developer builders), campaign management, automation engine (examples expressed as workflows), inbound email (separate pipeline and boundary), analytics (with the opens/clicks signal caveat). Each source item has a status and a work package. §5 restructured: 5.1 security responsibility model (nine layers checked against the prototype), 5.2 OPALAVA Email Security Intelligence with the five-action enforcement layer, 5.3 threat controls. Recorded prototype gaps: no transactional/marketing isolation; DKIM keys and webhook secrets in plain text; mutable audit records. WPs 1.7, 2.11, 2.12, 3.6–3.8, 4.10 added; WPs 2.5, 3.5, 4.1, 4.4, 5.3 expanded; register `D-15`–`D-17`, `S-09`, `I-08`, `I-09`. |
 | 2026-12-17 | v0.7: Blueprint B §5 added verbatim to `source/` and folded in as §3.7: the transport abstraction, the provider architecture diagram (SES, Postmark/others, own SMTP cluster, customer SMTP), the `EmailTransport` interface compared with the prototype, the eight router inputs, a stage-by-stage table for the duplicate rule, the three delivery modes, and the 11 Postfix MTA capabilities. Recorded a prototype defect that breaks the duplicate rule (§3.5). WPs 2.6, 4.3, 5.1 and 5.2 rewritten, WP 4.8 added, Phase 2 fault-injection acceptance added; register `D-14`, `S-08`; the stack row now says Postfix initially. |
 | 2026-12-17 | v0.6: correction after product-owner feedback ("stop summarising and leaving behind important details"). Both source documents are now kept verbatim in `docs/source/` as the authoritative record; the plan links to them. Fixed the §3.4 lifecycle: "Update analytics" and "Send webhook" are parallel branches after "Record delivery events", not sequential steps. Added the omitted developer-migration example, its "illustrative SDK design" note and the "no redesign" advantage to §3.6. Input rule 1 now requires verbatim transcription before folding. |
@@ -1103,3 +1801,15 @@ Additions still expected:
 | 2026-12-17 | v0.3: Blueprint B §1–2 added: internal designation EIP with brand left open, positioning and identity, two markets with the named internal tenants, ADR-002 (four product decisions), independence principle with standalone defaults (§4), the 12 functional systems mapped to prototype modules (§3.1), ADR-003 modular monolith with extraction criteria, Inbound Email Engine row, new decisions `D-11`, `L-06`, `B-07`. |
 | 2026-12-17 | v0.2: brief §8–9 added: three operating models (§1.1), Resend-compatible API mode (WP 2.7), ADR-001 "Option A first, then Option B" with migration gates (§1.2), operating-model requirements (§6.1), self-hosted edition (WP 4.7), private enterprise and gradual migration (WP 5.4–5.5), new risks and decisions. |
 | 2026-12-17 | v0.1: plan created from the product brief (capabilities, architecture, ecosystem roles, OPALAVA controls, stack, deliverability, five-phase roadmap, tiers) and the prototype's status. |
+
+## 15. Reference documentation (Blueprint B §19)
+
+Primary technical references for implementation:
+
+| Reference | Use |
+|-----------|-----|
+| [Resend API documentation](https://resend.com/docs/api-reference/introduction) | Compatibility target (WP 2.7) |
+| [Amazon SES developer documentation](https://docs.aws.amazon.com/ses/latest/dg/Welcome.html) | Initial delivery provider (WP 1.5) |
+| [Amazon SES deliverability](https://docs.aws.amazon.com/ses/latest/dg/send-email-concepts-deliverability.html) | Sender reputation (§7) |
+| [Google email sender guidelines](https://support.google.com/mail/answer/81126) | Deliverability compliance (§7.1) |
+| [Postfix documentation](https://www.postfix.org/documentation.html) | Self-managed SMTP infrastructure (WP 5.1) |

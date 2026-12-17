@@ -7,7 +7,7 @@ document disagree, the source document wins until the product owner decides othe
 | File | Document | Received |
 |------|----------|----------|
 | [`A-brief.md`](./A-brief.md) | Brief A: proprietary email infrastructure recommendation (§1–9) | Complete |
-| [`B-blueprint.md`](./B-blueprint.md) | Blueprint B: *Proprietary Email Infrastructure Platform — Architecture & Product Blueprint* | §1–7.2 |
+| [`B-blueprint.md`](./B-blueprint.md) | Blueprint B: *Proprietary Email Infrastructure Platform — Architecture & Product Blueprint* | §1–19 + closing (complete; §8.2 code block truncated) |
 
 Transcription conventions:
 
