@@ -1,0 +1,125 @@
+# Flyttmail — Onboarding Register
+
+Everything the [Execution Plan](./EXECUTION_PLAN.md) needs before its work packages can run: decisions, accounts,
+credentials, infrastructure, DNS, integration contracts, legal and business inputs.
+
+## Rules
+
+- **Never write a secret in this file** (passwords, API keys, private keys, tokens). Store secrets in the secret store
+  chosen in `D-06`. Here, record only *that* the secret exists and *where* it is stored, for example
+  "in vault: `flyttmail/prod/ses-smtp`".
+- **Status values:** `Open` (nobody has started) · `In progress` · `Waiting` (on a third party, such as AWS
+  approval) · `Ready` (usable by the plan) · `N/A`.
+- **Owner:** the person who will provide or decide the item. `PO` = product owner. `Claude` = can be done in a coding
+  session once its own dependencies are ready.
+- **Needed by** is the first plan phase (§8) that is blocked without the item.
+- When an item moves to `Ready`, fill in **Notes / where** and the date.
+
+## Summary
+
+| Category | Items | Ready |
+|----------|------:|------:|
+| D — Decisions | 8 | 0 |
+| A — Accounts and access | 8 | 0 |
+| S — Secrets and credentials | 7 | 0 |
+| I — Infrastructure | 6 | 0 |
+| N — DNS and domains | 5 | 0 |
+| C — Ecosystem integration contracts | 9 | 0 |
+| L — Legal and compliance | 4 | 0 |
+| B — Business and commercial | 5 | 0 |
+
+---
+
+## D — Decisions
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| D-01 | Confirm target stack (NestJS, Next.js, Postgres via BAUTA, Redis + BullMQ, React Email, ClickHouse later), or keep the prototype stack for Phase 1 | Decides whether Phase 1 is a port or a continuation | Phase 0 | PO | Open | Recommendation in plan §6 |
+| D-02 | Repository layout: monorepo in `flyttmail` (apps + packages), or separate repos | CI, deploys, code sharing | Phase 0 | PO | Open | |
+| D-03 | Product name and brand; public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 | PO | Open | Working name "Flyttmail" |
+| D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
+| D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
+| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
+| D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events |
+| D-08 | Launch order: which group applications move to Flyttmail first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
+
+## A — Accounts and access
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| A-01 | AWS account (organisation account for Flyttmail) with billing set up | Amazon SES as initial delivery | Phase 1 | PO | Open | |
+| A-02 | SES production access (out of the sandbox) in the chosen region, with a sending-quota increase request | The sandbox only sends to verified addresses | Phase 1 | PO | Open | AWS review takes about 1 business day; it asks how bounces and complaints are handled (answer: plan §5 and §7) |
+| A-03 | Fallback relay provider account (for example Postmark, Mailgun, or a second SES region) | Failover chain (WP 2.6) | Phase 2 | PO | Open | |
+| A-04 | Hetzner account (projects for staging and production) | Infrastructure | Phase 0 | PO | Open | |
+| A-05 | Google Postmaster Tools, with the platform's sending domains verified | Gmail reputation monitoring | Phase 4 | PO | Open | |
+| A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
+| A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
+| A-08 | Hetzner port 25 egress unblock request for MTA servers | Own SMTP delivery | Phase 5 | PO | Open | Blocked by default on new cloud servers; request early |
+
+## S — Secrets and credentials
+
+*Record only the storage location, never the value.*
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| S-01 | SES SMTP credentials (`SES_SMTP_USER` / `SES_SMTP_PASS`) or an IAM role for the SES API | SES adapter | Phase 1 | PO | Open | |
+| S-02 | `SIGNING_SECRET` (random, ≥32 bytes) | Signs tracking links, unsubscribe links and the SES feedback URL | Phase 1 | Claude | Open | Generated at deploy time |
+| S-03 | Fallback relay credentials (`SMTP_HOST`/`USER`/`PASS`) | Failover chain | Phase 2 | PO | Open | |
+| S-04 | `ADMIN_TOKEN` for the operator API (later replaced by BAUTA SSO) | Tenant provisioning, suspension review | Phase 1 | Claude | Open | |
+| S-05 | TLS certificates for the SMTP relay hostname (or ACME automation) | SMTP relay on 587/465 | Phase 2 | Claude | Open | |
+| S-06 | `OPALAVA_SECRET` shared with OPALAVA | Signs the security event stream | Phase 4 | PO + OPALAVA | Open | |
+| S-07 | Billing provider API keys | Paid plans | Phase 3 | PO | Open | See `B-02` |
+
+## I — Infrastructure
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| I-01 | Postgres database for Flyttmail (via BAUTA) for staging and production | Primary data store | Phase 0 | PO | Open | Depends on `C-01` |
+| I-02 | Redis (managed or on Hetzner) for staging and production | BullMQ queues | Phase 0 | PO | Open | Persistence (AOF) enabled |
+| I-03 | Object storage bucket (BAUTA storage) | Attachments, raw message archive | Phase 1 | PO | Open | |
+| I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 5 | PO | Open | |
+| I-05 | ClickHouse (managed or self-hosted) | Analytics at volume | Phase 4 | PO | Open | |
+| I-06 | Monitoring stack: OpenTelemetry collector, Prometheus, Grafana, alert routing | Operations | Phase 0 | PO | Open | |
+
+## N — DNS and domains
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| N-01 | DNS provider access for the platform domain (API-driven if possible) | Platform records, automation | Phase 1 | PO | Open | |
+| N-02 | Platform SPF host (for example `_spf.<platform-domain>`, including SES and later own IPs); sets `SPF_INCLUDE` | Customers' SPF records include it | Phase 1 | Claude | Open | Depends on `D-03` |
+| N-03 | Hostnames: `api.`, `smtp.` (relay), `console.`, tracking domain, `feedback.` (bounce MX) | Public endpoints; sets `PUBLIC_URL`, `HELO_HOSTNAME`, `BOUNCE_MX_HOST` | Phase 1 | Claude | Open | Depends on `D-03` |
+| N-04 | DMARC reporting mailbox (`rua=`) for the platform's own domains | DMARC report ingestion | Phase 4 | Claude | Open | |
+| N-05 | Inbound MX for `bounces.*` and customer inbound routes | Own-MTA bounce processing, inbound email | Phase 5 | Claude | Open | |
+
+## C — Ecosystem integration contracts
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| C-01 | **BAUTA**: where it runs and how a service gets a Postgres database/schema from it | Database for Flyttmail | Phase 0 | PO | Open | No Supabase project named BAUTA was found in the connected organisation; please confirm where BAUTA lives |
+| C-02 | BAUTA tenant model: how a BAUTA tenant/organisation maps to a Flyttmail account | Multi-tenancy, billing | Phase 1 | PO | Open | |
+| C-03 | BAUTA storage API (buckets, signed URLs) | Attachments, archives | Phase 1 | PO | Open | |
+| C-04 | BAUTA identity/SSO for console users (OIDC?) | Console login, team roles | Phase 2 | PO | Open | The prototype console uses API keys |
+| C-05 | **DEPLOYPRO**: how a service is described and deployed (manifest format, environments, secrets, health checks) | All deployments | Phase 0 | PO | Open | A DeployPro host (`app.deploypro.us`) is connected to this workspace; its API docs are needed |
+| C-06 | DEPLOYPRO dedicated customer deployments (Enterprise private infrastructure) | Phase 5 enterprise | Phase 5 | PO | Open | |
+| C-07 | **OPALAVA** event ingest endpoint and payload format; sets `OPALAVA_WEBHOOK_URL` | Security event stream (already implemented on Flyttmail's side) | Phase 4 | PO | Open | An *Opalava* Supabase project exists (inactive) |
+| C-08 | OPALAVA → Flyttmail action API: who may suspend/reinstate accounts or revoke keys, and how it authenticates | Automated response | Phase 4 | PO + Claude | Open | |
+| C-09 | OPALAVA threat-intel feed (malicious URLs, domains, IPs) | Link screening | Phase 4 | PO | Open | Today: static `BLOCKED_LINK_DOMAINS` list |
+
+## L — Legal and compliance
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| L-01 | Terms of service and Acceptable Use Policy (no purchased lists, no phishing, consent required) | Basis for suspending abusers; SES requires it | Phase 1 | PO | Open | |
+| L-02 | Marketing consent and unsubscribe rules per market (GDPR, ePrivacy, Norwegian Marketing Control Act, CAN-SPAM) | Campaign features | Phase 3 | PO | Open | |
+| L-03 | Data Processing Agreement and sub-processor list (AWS, Hetzner, the fallback relay) | B2B customers in the EU | Phase 1 (commercial) | PO | Open | |
+| L-04 | Customer verification (KYC) for paid plans and higher limits | Abuse prevention | Phase 2 | PO | Open | |
+
+## B — Business and commercial
+
+| ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
+|----|------|------------------|-----------|-------|--------|---------------|
+| B-01 | Final pricing and allowances from cost model (SES fees, infrastructure, support) | Plan limits in `src/config.ts` | Phase 2 | PO | Open | Current values are illustrative |
+| B-02 | Billing provider (for example Stripe) and invoicing entity | Paid subscriptions | Phase 3 | PO | Open | |
+| B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | |
+| B-04 | Enterprise offer: dedicated IP pricing, SLA terms | Phase 5 | Phase 5 | PO | Open | |
+| B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`) | Required by mailbox providers and SES | Phase 1 | PO | Open | |
