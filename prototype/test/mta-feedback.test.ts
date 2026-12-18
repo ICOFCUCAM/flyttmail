@@ -50,7 +50,7 @@ function dsn(o: { envid?: string; rcpt: string; action: string; status: string; 
   ].join('\r\n');
 }
 
-async function sent(to = 'user@example.org') {
+async function sent(to: string | string[] = 'user@example.org') {
   const t = await setup({ providers: [mta] });
   await t.verifiedDomain();
   const r = await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to, subject: 's', text: 't' });
@@ -156,4 +156,91 @@ test('smtp provider requests DSNs with the email id as ENVID when SMTP_DSN is on
   } finally {
     server.close();
   }
+});
+
+/** An ARF report (RFC 5965) as Yahoo or Microsoft sends it. */
+function arf(o: { type?: string; rcpt?: string; original: string; originalType?: string }) {
+  return [
+    'From: feedback@arf.example.net',
+    'To: fbl@mta1.flyttmail.test',
+    'Subject: FW: complaint',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/report; report-type=feedback-report; boundary="FBL"',
+    '',
+    '--FBL',
+    'Content-Type: text/plain',
+    '',
+    'This is an email abuse report.',
+    '--FBL',
+    'Content-Type: message/feedback-report',
+    '',
+    `Feedback-Type: ${o.type ?? 'abuse'}`,
+    'User-Agent: ExampleFBL/1.0',
+    'Version: 1',
+    ...(o.rcpt ? [`Original-Rcpt-To: ${o.rcpt}`] : []),
+    'Source-IP: 203.0.113.25',
+    '',
+    '--FBL',
+    `Content-Type: ${o.originalType ?? 'message/rfc822'}`,
+    '',
+    o.original,
+    '--FBL--',
+    '',
+  ].join('\r\n');
+}
+const original = (h: Record<string, string>) => Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n\r\nbody';
+
+test('complaint (ARF): Yahoo-style report with Original-Rcpt-To → complained + suppressed, once', async () => {
+  const s = await sent('fan@example.org');
+  const raw = arf({ rcpt: 'fan@example.org', original: original({ 'X-Flyttmail-Id': s.id, To: 'fan@example.org', Subject: 's' }) });
+  assert.deepEqual((await s.post('fbl@mta1.flyttmail.test', raw)).body, { outcome: 'processed', events: 1 });
+  assert.deepEqual((await s.post('fbl@mta1.flyttmail.test', raw)).body, { outcome: 'processed', events: 0 });
+  const ev = s.events().filter((e) => e.type === 'email.complained');
+  assert.equal(ev.length, 1);
+  assert.equal(JSON.parse(ev[0].data_json).feedback_type, 'abuse');
+  const sup = (await s.t.call('GET', '/v1/suppressions')).body.data;
+  assert.deepEqual([sup[0].email, sup[0].reason], ['fan@example.org', 'complaint']);
+});
+
+test('complaint (ARF): Microsoft-style redacted headers, found by Message-ID; single recipient is attributed', async () => {
+  const s = await sent('fan@example.org');
+  const raw = arf({ originalType: 'text/rfc822-headers', original: original({ 'Message-ID': `<${s.id}@acme.test>`, To: '<redacted>' }) });
+  assert.deepEqual((await s.post('fbl@mta1.flyttmail.test', raw)).body, { outcome: 'processed', events: 1 });
+  assert.equal((await s.t.call('GET', '/v1/suppressions')).body.data[0].email, 'fan@example.org');
+});
+
+test('complaint (ARF): redacted multi-recipient email counts, but suppresses nobody', async () => {
+  const s = await sent(['a@example.org', 'b@example.org'] as never);
+  const raw = arf({ original: original({ 'X-Flyttmail-Id': s.id, To: 'redacted@redacted.invalid' }) });
+  assert.deepEqual((await s.post('fbl@mta1.flyttmail.test', raw)).body, { outcome: 'processed', events: 1 });
+  const ev = s.events().find((e) => e.type === 'email.complained')!;
+  assert.equal(ev.recipient, null);
+  assert.equal(JSON.parse(ev.data_json).recipient_unknown, true);
+  assert.equal((await s.t.call('GET', '/v1/suppressions')).body.data.length, 0);
+});
+
+test('complaint (ARF): not-spam, unknown emails and strangers are ignored', async () => {
+  const s = await sent(['a@example.org', 'b@example.org'] as never);
+  const h = original({ 'X-Flyttmail-Id': s.id });
+  assert.equal((await s.post('fbl@mta1.flyttmail.test', arf({ type: 'not-spam', rcpt: 'a@example.org', original: h }))).body.reason, 'feedback type not-spam');
+  assert.equal((await s.post('fbl@mta1.flyttmail.test', arf({ rcpt: 'a@example.org', original: original({ 'X-Flyttmail-Id': 'em_nope' }) }))).body.reason, 'unknown email');
+  assert.equal((await s.post('fbl@mta1.flyttmail.test', arf({ original: original({ Subject: 'no ids' }) }))).body.reason, 'no FlyttMail email in the report');
+  // A report naming someone the email was not sent to suppresses nobody.
+  await s.post('fbl@mta1.flyttmail.test', arf({ rcpt: 'victim@example.org', original: original({ 'X-Flyttmail-Id': s.id, To: 'victim@example.org' }) }));
+  assert.equal((await s.t.call('GET', '/v1/suppressions')).body.data.length, 0);
+  // Non-ARF mail to fbl@ is "ignored", which tells the MTA's pipe to forward it to the ops mailbox.
+  assert.equal((await s.post('fbl@mta1.flyttmail.test', 'Subject: Please confirm your feedback loop\r\n\r\nclick')).body.outcome, 'ignored');
+});
+
+test('every message carries a DKIM-signed Feedback-ID; customers cannot set it', async () => {
+  const t = await setup();
+  await t.verifiedDomain();
+  await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: 'x@example.org', subject: 's', text: 't' });
+  await t.work();
+  const eml = t.outbox()[0];
+  assert.match(eml, new RegExp(`^Feedback-ID: tx:${t.account.id}:flyttmail$`, 'm'));
+  const sig = eml.match(/^DKIM-Signature:[\s\S]*?(?=\n\S)/m)![0].replace(/\s+/g, '');
+  assert.match(sig, /h=[^;]*Feedback-ID/i);
+  const bad = await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: 'x@example.org', subject: 's', text: 't', headers: { 'feedback-id': 'x' } });
+  assert.equal(bad.status, 422);
 });

@@ -87,7 +87,8 @@ fi
 host_re="${MTA_HOSTNAME//./\\.}"
 sed -e "s|@MTA_HOSTNAME@|$MTA_HOSTNAME|g" -e "s|@INET_PROTOCOLS@|$INET_PROTOCOLS|g" \
     -e "s|@TLS_CERT@|$TLS_CERT|g" -e "s|@TLS_KEY@|$TLS_KEY|g" "$files/main.cf.in" > /etc/postfix/main.cf
-for f in relay_domains transport sender_access; do install -m 0644 "$files/$f" "/etc/postfix/flyttmail/$f"; done
+for f in relay_domains sender_access; do install -m 0644 "$files/$f" "/etc/postfix/flyttmail/$f"; done
+sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/transport.in" > /etc/postfix/flyttmail/transport
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/recipient_access.in" > /etc/postfix/flyttmail/recipient_access
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/submission_header_checks.in" > /etc/postfix/flyttmail/submission_header_checks
 # Local additions (e.g. test transports) survive re-provisioning.
@@ -104,8 +105,10 @@ cat "$files/master.cf.append" >> /etc/postfix/master.cf
 
 # Ops aliases.
 touch /etc/aliases
-sed -i -E '/^(root|postmaster|abuse):/d' /etc/aliases
-printf 'postmaster: root\nabuse: root\nroot: %s\n' "$MTA_OPS_EMAIL" >> /etc/aliases
+sed -i -E '/^(root|postmaster|abuse|fbl):/d' /etc/aliases
+# fbl must exist locally to be accepted; transport_maps sends it to the pipe, which forwards
+# anything that is not a complaint report (e.g. a provider's sign-up confirmation) to root.
+printf 'postmaster: root\nabuse: root\nfbl: root\nroot: %s\n' "$MTA_OPS_EMAIL" >> /etc/aliases
 newaliases
 
 # --- SASL (submission login) -------------------------------------------------------

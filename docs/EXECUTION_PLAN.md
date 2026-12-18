@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v2.5 (2026-12-18).
+> **Status:** Living document, v2.6 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1882,6 +1882,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v2.6: complaint handling (WP 1.5). Feedback-loop reports (ARF) sent to `fbl@<MTA host>` become `email.complained` events and suppressions; these also feed the existing 0.3 % account suspension and the warm-up limit. Every message carries a DKIM-signed `Feedback-ID` for Gmail Postmaster Tools. Open: Yahoo's feedback loop needs a second DKIM signature with FlyttMail's own domain. |
 | 2026-12-18 | v2.5: IP warm-up limits in the workers (WP 1.5). Mail from FlyttMail's own IPs shares one daily limit, which grows only on clean, fully used days and holds or halves on high bounce or complaint rates. Broadcasts may use half of it at most. Over the limit, mail goes to the fallback relay (`D-23`) or waits a day. Production refuses own IPs without it. The NestJS port must carry the `warmup_days` table into the Postgres schema. |
 | 2026-12-18 | v2.4: WP 1.5 (own delivery) in progress: `infrastructure/mta` provisions a Postfix host on a Hetzner dedicated server, and bounces and delivery reports (DSNs) return to the API through `POST /feedback/mta/:token`. Tested end to end with a real Postfix (20/20, DKIM intact). The production host waits for `A-04`, `A-08`, `I-04` and `N-01`. |
 | 2026-12-18 | v2.3: staging slice of WP 0.2 live on DEPLOYPRO (`flyttmail-staging.deploypro.us`): the prototype from `prototype/Dockerfile`, SQLite on a persistent volume, delivery set to `log` so nothing is sent from DEPLOYPRO's IP. The MTA stays on its own Hetzner dedicated server (ADR-006). `C-05` in progress. |

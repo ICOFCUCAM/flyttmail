@@ -1,4 +1,5 @@
-// Delivery status notifications (RFC 3464) from FlyttMail's own MTA.
+// Feedback from FlyttMail's own MTA: delivery status notifications (RFC 3464) here, and
+// complaint reports (ARF, RFC 5965) in arf.ts.
 //
 // Postfix on the MTA hosts sends DSNs to the VERP return path bounce+<email id>@bounces.<domain>
 // and pipes every such message to POST /feedback/mta/:token. They come from two places:
@@ -8,6 +9,8 @@
 import type { DB } from '../db.ts';
 import { recordEvent, type EventType } from './events.ts';
 import { suppress } from './suppressions.ts';
+import { findPart, parseMessage, fields, address } from '../lib/mime.ts';
+import { applyComplaint, parseArf } from './arf.ts';
 
 export interface DsnRecipient {
   finalRecipient: string;
@@ -24,74 +27,9 @@ export interface Dsn {
   recipients: DsnRecipient[];
 }
 
-interface Part {
-  headers: Map<string, string>;
-  body: string;
-}
-
-const MAX_DEPTH = 5;
-
-function splitHeaders(raw: string): Part {
-  const idx = raw.search(/\r?\n\r?\n/);
-  const head = idx === -1 ? raw : raw.slice(0, idx);
-  const body = idx === -1 ? '' : raw.slice(idx).replace(/^\r?\n\r?\n/, '');
-  const headers = new Map<string, string>();
-  for (const line of head.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
-    const c = line.indexOf(':');
-    if (c > 0) headers.set(line.slice(0, c).trim().toLowerCase(), line.slice(c + 1).trim());
-  }
-  return { headers, body };
-}
-
-function param(header: string, name: string): string | undefined {
-  const m = header.match(new RegExp(`(?:^|;)\\s*${name}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, 'i'));
-  return m ? (m[1] ?? m[2]) : undefined;
-}
-
-function decode(part: Part): string {
-  const cte = (part.headers.get('content-transfer-encoding') ?? '').toLowerCase();
-  if (cte === 'base64') return Buffer.from(part.body.replace(/\s+/g, ''), 'base64').toString('utf8');
-  if (cte === 'quoted-printable') {
-    return part.body.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
-  }
-  return part.body;
-}
-
-/** Find the message/delivery-status part of a multipart/report message. */
-function findStatusPart(part: Part, depth = 0): string | undefined {
-  const type = (part.headers.get('content-type') ?? 'text/plain').toLowerCase();
-  if (/^message\/(global-)?delivery-status/.test(type)) return decode(part);
-  if (!type.startsWith('multipart/') || depth >= MAX_DEPTH) return undefined;
-  const boundary = param(part.headers.get('content-type') ?? '', 'boundary');
-  if (!boundary) return undefined;
-  const pieces = part.body.split(`--${boundary}`);
-  for (const piece of pieces.slice(1)) {
-    if (piece.startsWith('--')) break;
-    const found = findStatusPart(splitHeaders(piece.replace(/^\r?\n/, '')), depth + 1);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function fields(block: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const line of block.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
-    const c = line.indexOf(':');
-    if (c > 0) out.set(line.slice(0, c).trim().toLowerCase(), line.slice(c + 1).trim());
-  }
-  return out;
-}
-
-/** "rfc822; user@example.com" → "user@example.com" */
-function address(v: string | undefined): string | undefined {
-  if (!v) return undefined;
-  const a = v.includes(';') ? v.slice(v.indexOf(';') + 1) : v;
-  return a.trim().replace(/^<|>$/g, '').toLowerCase() || undefined;
-}
-
 /** Parse an RFC 3464 report. Returns undefined when the message is not a DSN. */
 export function parseDsn(raw: string): Dsn | undefined {
-  const status = findStatusPart(splitHeaders(raw));
+  const status = findPart(parseMessage(raw), /^message\/(global-)?delivery-status/);
   if (!status) return undefined;
   const blocks = status.split(/\r?\n\s*\r?\n/).map((b) => b.trim()).filter(Boolean);
   if (blocks.length === 0) return undefined;
@@ -130,6 +68,9 @@ export type FeedbackOutcome = 'processed' | 'ignored';
  * message is ignored. Repeated reports (Postfix retries a pipe that timed out) add nothing.
  */
 export function applyMtaFeedback(db: DB, verpRecipient: string, raw: string): { outcome: FeedbackOutcome; reason?: string; events: number } {
+  // Complaint reports (ARF) arrive at fbl@<MTA host>, and occasionally at a return path.
+  const arf = parseArf(raw);
+  if (arf) return applyComplaint(db, arf);
   const verp = parseVerp(verpRecipient);
   if (!verp) return { outcome: 'ignored', reason: 'not a FlyttMail return path', events: 0 };
   type Row = { id: string; account_id: string; status: string; to_json: string; cc_json: string | null; bcc_json: string | null; domain: string | null };

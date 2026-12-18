@@ -1,2 +1,0 @@
-# Every bounce/DSN for a FlyttMail return path goes to the API through the pipe.
-/^bounce\+em_[A-Za-z0-9_-]+@bounces\./   flyttmail-dsn:

@@ -17,6 +17,12 @@ import { advanceRun, type RunRow } from './services/automations.ts';
 import { evaluateAccounts, forwardSecurityEvents } from './services/security.ts';
 import { reserve, settle, nextDayStart, type Reservation } from './services/warmup.ts';
 
+/** nodemailer's default DKIM header list, plus Feedback-ID (Gmail only trusts it when signed). */
+const DKIM_SIGNED_HEADERS =
+  'From:Sender:Reply-To:Subject:Date:Message-ID:To:Cc:MIME-Version:Content-Type:Content-Transfer-Encoding:Content-ID:' +
+  'Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc:Resent-Message-ID:In-Reply-To:References:' +
+  'List-Id:List-Help:List-Unsubscribe:List-Unsubscribe-Post:List-Subscribe:List-Post:List-Owner:List-Archive:OTP-Token:Feedback-ID';
+
 /** Retry schedule for deferred mail: 1m, 5m, 15m, 1h, 3h, 6h, 12h, 24h. */
 const BACKOFF_SECONDS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 24 * 3600];
 
@@ -72,14 +78,19 @@ function buildMail(config: Config, email: EmailRow, domain: DomainRow | undefine
     subject: email.subject,
     html,
     text: email.text ?? undefined,
-    headers: { ...parseJson<Record<string, string>>(email.headers_json, {}), 'X-Flyttmail-Id': email.id },
+    headers: {
+      ...parseJson<Record<string, string>>(email.headers_json, {}),
+      'X-Flyttmail-Id': email.id,
+      // Gmail Postmaster Tools groups complaint rates by this (campaign:customer:sender); it must be DKIM-signed.
+      'Feedback-ID': `${email.broadcast_id ?? 'tx'}:${email.account_id}:flyttmail`,
+    },
     messageId: `<${email.id}@${fromDomain}>`,
     attachments: parseJson<Attachment[]>(email.attachments_json, []).map((a) => ({
       filename: a.filename,
       content: Buffer.from(a.content, 'base64'),
       contentType: a.content_type,
     })),
-    dkim: domain ? { domainName: domain.name, keySelector: domain.dkim_selector, privateKey: domain.dkim_private_key } : undefined,
+    dkim: domain ? { domainName: domain.name, keySelector: domain.dkim_selector, privateKey: domain.dkim_private_key, headerFieldNames: DKIM_SIGNED_HEADERS } : undefined,
   };
 }
 

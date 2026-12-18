@@ -112,9 +112,48 @@ if [ -n "$other_ip" ] && [ "$other_ip" != 127.0.0.1 ]; then
   check "port 587: a server not on APP_SOURCE_IPS is refused even with the password" grep -q "Client host rejected" <<<"$r"
 fi
 
+# --- 5. Complaints (ARF) to the feedback-loop address ------------------------------------------
+cat > "$work/arf.eml" <<ARF
+From: feedback@arf.inbox.test
+To: fbl@mta.flyttmail.test
+Subject: complaint
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=feedback-report; boundary="FBL"
+
+--FBL
+Content-Type: text/plain
+
+This is an email abuse report.
+--FBL
+Content-Type: message/feedback-report
+
+Feedback-Type: abuse
+User-Agent: E2E-FBL/1.0
+Version: 1
+Original-Rcpt-To: ok@inbox.test
+
+--FBL
+Content-Type: message/rfc822
+
+X-Flyttmail-Id: $id_ok
+To: ok@inbox.test
+Subject: e2e ok
+
+hello
+--FBL--
+ARF
+r="$(swaks --server 127.0.0.1 --port 25 --helo arf.inbox.test --from '<>' --to fbl@mta.flyttmail.test --data "@$work/arf.eml" </dev/null 2>&1)"
+check "port 25: fbl@ the MTA host is accepted" grep -qE "<- +250 2\.0\.0 Ok: queued" <<<"$r"
+complained() { for _ in $(seq 1 30); do call "$api/v1/suppressions" | grep -q '"email":"ok@inbox.test","reason":"complaint"' && return 0; postqueue -f >/dev/null 2>&1; sleep 1; done; return 1; }
+check "complaint report → pipe → API: recipient suppressed for complaint" complained
+check "the complaint report itself is not forwarded to ops" sh -c "! grep -l 'Feedback-Type: abuse' \$(grep -l '\"ops@ops.inbox.test\"' $work/sink/msg-*.eml.json | sed 's/\\.json\$//') >/dev/null 2>&1"
+sw --port 25 --from confirm@fbl.inbox.test --to fbl@mta.flyttmail.test --header 'Subject: Please confirm your feedback loop' >/dev/null
+forwarded() { for _ in $(seq 1 30); do grep -l '^Subject: Please confirm your feedback loop' $(grep -l '"ops@ops.inbox.test"' "$work"/sink/msg-*.eml.json 2>/dev/null | sed 's/\.json$//') >/dev/null 2>&1 && return 0; postqueue -f >/dev/null 2>&1; sleep 1; done; return 1; }
+check "non-report mail to fbl@ is forwarded to the ops mailbox" forwarded
+
 # Postfix must have handed every DSN to the API: nothing left in the queue for bounces.*.
 sleep 2; postqueue -f >/dev/null 2>&1; sleep 2
-check "no bounce stuck in the Postfix queue" sh -c "! postqueue -p | grep -q '@bounces\.'"
+check "no bounce or report stuck in the Postfix queue" sh -c "! postqueue -p | grep -qE '@bounces\.|fbl@'"
 
 echo "# pass $pass"
 echo "# fail $fail"

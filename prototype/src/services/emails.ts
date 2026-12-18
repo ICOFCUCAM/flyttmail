@@ -73,7 +73,7 @@ export interface EmailRow {
 
 const MAX_RECIPIENTS = MAX_RECIPIENTS_PER_EMAIL;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version']);
+const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version', 'feedback-id', 'x-flyttmail-id']);
 
 export function publicEmail(e: EmailRow) {
   return {

@@ -12,6 +12,7 @@ FlyttMail API / workers (DEPLOYPRO)                     Hetzner dedicated server
   asks for DSN (SUCCESS,FAILURE,DELAY)     source-IP list                                    │
                                                                                              │ async bounce
   POST /feedback/mta/<token>  ◀── dsn-forward (pipe) ◀──  DSNs from Postfix, port 25 ◀────────┘ (MX of bounces.<domain>)
+  → email.complained, suppression                         ◀──  complaint reports (ARF) to fbl@<MTA host>, port 25 ◀── Yahoo, Microsoft, …
   → email.delivered / delivery_delayed / bounced, suppression on 5.x.x
 ```
 
@@ -20,7 +21,7 @@ FlyttMail API / workers (DEPLOYPRO)                     Hetzner dedicated server
 | Port | From | Accepts | Everything else |
 |------|------|---------|-----------------|
 | 587 | Only `APP_SOURCE_IPS` (firewall **and** Postfix) | After STARTTLS and SASL login, with the envelope sender `bounce+em_…@bounces.…` | Refused: no TLS (530), wrong password (535), any other sender, any other client IP |
-| 25 | Internet | `bounce+em_…@bounces.<domain>` (piped to the API), plus `postmaster@` and `abuse@<MTA_HOSTNAME>` (sent to `MTA_OPS_EMAIL`) | Refused: it is not a relay, and not a mailbox |
+| 25 | Internet | `bounce+em_…@bounces.<domain>` and `fbl@<MTA_HOSTNAME>` (both piped to the API; anything to `fbl@` that is not a complaint report, such as a provider's sign-up confirmation, is forwarded to `MTA_OPS_EMAIL`), plus `postmaster@` and `abuse@<MTA_HOSTNAME>` (sent to `MTA_OPS_EMAIL`) | Refused: it is not a relay, and not a mailbox |
 | 22 | `ADMIN_SSH_CIDRS` (or anyone, if that is empty) | SSH (keys only) | — |
 | 80 | Internet | ACME HTTP-01 challenges for the TLS certificate | — |
 
@@ -93,11 +94,13 @@ Other protections:
    - SPF, DKIM and DMARC all pass ("Show original" in Gmail);
    - the TLS line in the headers;
    - the email reaches `delivered` in FlyttMail.
-8. **Register with the mailbox providers' sender tools**:
-   - Google Postmaster Tools (domain);
-   - Microsoft SNDS and JMRP (IP);
-   - Yahoo Complaint Feedback Loop;
-   - a blocklist monitor for the IP.
+8. **Register with the mailbox providers' sender tools.** Use `fbl@<MTA_HOSTNAME>` wherever a feedback-loop address is asked for. Their confirmation mails reach `MTA_OPS_EMAIL`.
+   - **Google Postmaster Tools** (domain). Gmail sends no per-message reports. It shows complaint rates per `Feedback-ID`, which every message carries, DKIM-signed:
+     - `tx:<account id>:flyttmail` for transactional mail;
+     - `<broadcast id>:<account id>:flyttmail` for broadcasts.
+   - **Microsoft SNDS and JMRP** (by IP). JMRP reports are redacted. Complaints are still attributed when the email had one recipient. With several recipients, they count toward the account's complaint rate, but nobody is suppressed.
+   - **Yahoo Complaint Feedback Loop** (by DKIM domain). It covers only the domains you register; see "Not built yet".
+   - **A blocklist monitor** for the IP.
 
 ## IP warm-up
 
@@ -166,16 +169,17 @@ Not covered yet:
 
 Set `MAILAUTH_PATH` to a `node_modules/mailauth` directory to verify DKIM as well.
 
-Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-18): **20/20**. That covers:
+Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-18), with the warm-up limit switched on: **24/24**. That covers:
 - delivered and bounced both reach the API through the pipe, and the bounced address is suppressed;
 - the envelope sender is the VERP return path;
 - STARTTLS to the recipient server;
 - the `Received:` header is removed;
-- **DKIM passes** after Postfix;
+- **DKIM passes** after Postfix, with `Feedback-ID` among the signed headers;
+- a complaint report sent to `fbl@` is suppressed for complaint and is not forwarded; a mail to `fbl@` that is not a report reaches the ops mailbox;
 - every refusal in the table above, including a client outside `APP_SOURCE_IPS`;
 - the queue is empty afterwards.
 
-The prototype's unit tests cover the DSN parser and the feedback endpoint: `prototype/test/mta-feedback.test.ts`.
+The prototype's unit tests cover the DSN and complaint (ARF) parsers and the feedback endpoint: `prototype/test/mta-feedback.test.ts`.
 
 **Not verified by that test.** These need the real server and are steps 4 and 7 above:
 - the parts that need systemd: nftables, fail2ban, certbot renewal, unattended-upgrades;
@@ -185,6 +189,7 @@ The prototype's unit tests cover the DSN parser and the feedback endpoint: `prot
 ## Not built yet
 
 - **TLS to receivers is opportunistic.** Postfix encrypts whenever the receiver offers it, but MTA-STS and DANE are not yet enforced.
-- **Complaint reports are not read.** Feedback-loop (ARF) reports go to `abuse@` and the ops mailbox; they don't yet become `email.complained` events.
+- **Yahoo's feedback loop covers only registered DKIM domains.** Messages are signed only with the customer's domain, so Yahoo complaints reach FlyttMail only for customer domains registered there. The fix is a second DKIM signature with FlyttMail's own domain on every message, then registering that one domain.
+- **Complaints don't change the email's status.** The SES path behaves the same; the `email.complained` event and the suppression are the record.
 - **One host.** A second host in another Hetzner location, and the API spreading mail across hosts, come with Stage 5 dedicated IPs.
 - **IPv4 only.** IPv6 stays off until the IPv6 address has reverse DNS too.
