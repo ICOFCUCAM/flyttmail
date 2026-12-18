@@ -18,6 +18,22 @@ test('auth: missing, invalid and valid keys', async () => {
   assert.equal(ok.body.limits.name, 'Business');
 });
 
+test('pages: the homepage at /, the console at /console, both self-contained', async () => {
+  const t = await setup();
+  const home = await t.app.inject({ method: 'GET', url: '/' });
+  assert.equal(home.statusCode, 200);
+  assert.match(home.headers['content-type'] as string, /text\/html/);
+  assert.match(home.body, /<title>FlyttMail — email infrastructure<\/title>/);
+  assert.match(home.body, /href="\/console"/);
+  const console_ = await t.app.inject({ method: 'GET', url: '/console' });
+  assert.equal(console_.statusCode, 200);
+  assert.match(console_.body, /<title>Flyttmail Console<\/title>/);
+  for (const r of [home, console_]) {
+    assert.match(r.headers['content-security-policy'] as string, /^default-src 'self';/);
+    assert.doesNotMatch(r.body, /<(script|link)[^>]+(src|href)="https?:/, 'nothing loaded from another site');
+  }
+});
+
 test('domain: DNS records, verification, and sending requires a verified domain', async () => {
   const t = await setup();
   const blocked = await t.call('POST', '/v1/emails', { from: 'a@acme.test', to: 'b@example.org', subject: 'x', text: 'y' });

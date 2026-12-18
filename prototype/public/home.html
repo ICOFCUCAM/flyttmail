@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlyttMail — email infrastructure</title>
+<meta name="description" content="FlyttMail is email infrastructure for developers and businesses: one API for transactional and marketing email, authenticated domains, signed webhooks and full message logs, in our cloud or on your own servers.">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0a1020);--soft:light-dark(#f2f5fb,#111a2e);--ink:light-dark(#0b1530,#e8edf7);--muted:light-dark(#4b5671,#9aa6bf);
+  --line:light-dark(#dfe5f0,#22304d);--blue:#2563eb;--blue2:#1d4ed8;--deep:#0b1530;--deep2:#13224a;--coral:#ff5a36;--ok:#16a34a;--warn:#d97706}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+a{color:inherit}
+img,svg{max-width:100%}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{overflow-x:auto;margin:0}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(48px,7vw,104px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+h1,h2,h3{line-height:1.08;margin:0;letter-spacing:-.02em}
+h1{font-size:clamp(38px,5.4vw,64px);font-weight:750}
+h2{font-size:clamp(30px,3.6vw,44px);font-weight:720}
+h3{font-size:19px;font-weight:650;letter-spacing:-.01em}
+p{margin:0}
+.lead{font-size:clamp(17px,1.5vw,20px);color:var(--muted);max-width:60ch}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer;font-size:16px}
+.btn:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.btn.primary{background:var(--blue);color:#fff}.btn.primary:hover{background:var(--blue2)}
+.btn.ghost{border-color:var(--line);color:var(--ink)}.btn.ghost:hover{border-color:var(--blue)}
+.btn.light{background:#fff;color:var(--deep)}
+
+/* Header */
+header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:28px;height:68px;padding-inline:max(5vw,16px);max-width:1340px;margin:0 auto}
+.logo{display:flex;align-items:center;gap:10px;font-weight:750;font-size:19px;text-decoration:none;letter-spacing:-.01em}
+.nav ul{display:flex;gap:24px;list-style:none;margin:0 0 0 12px;padding:0}
+.nav ul a{text-decoration:none;color:var(--muted);font-weight:500}.nav ul a:hover{color:var(--ink)}
+.nav .end{margin-left:auto;display:flex;gap:10px;align-items:center}
+.nav .end .signin{text-decoration:none;font-weight:600;padding:10px 12px}
+@media(max-width:880px){.nav ul{display:none}}
+@media(max-width:480px){.nav .end .btn{display:none}}
+
+/* Hero */
+.hero{background:radial-gradient(1200px 600px at 85% -10%,light-dark(#dbe7ff,#16295a),transparent 60%),var(--bg)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(32px,5vw,72px);align-items:center}
+@media(max-width:960px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.badge{display:inline-flex;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--blue);background:light-dark(#e8efff,#14234a);padding:6px 12px;border-radius:99px;margin-bottom:22px}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--coral)}
+.hero h1{margin-bottom:20px}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+.hero .fine{margin-top:18px;font-size:14px;color:var(--muted)}
+
+/* Hero picture: product mock-up */
+.stage{position:relative;padding:18px 0 34px}
+.win{background:var(--deep);color:#dbe4ff;border-radius:16px;box-shadow:0 30px 60px -20px rgba(11,21,48,.45),0 0 0 1px rgba(255,255,255,.06) inset;overflow:hidden}
+.win .bar{display:flex;gap:7px;align-items:center;padding:12px 16px;background:var(--deep2);font-size:13px;color:#8ea2d6}
+.win .bar b{width:11px;height:11px;border-radius:50%;background:#2b3c6b}
+.win .bar span{margin-left:10px}
+.win pre{padding:20px 22px;font-size:13.5px;line-height:1.7}
+.k{color:#ff9b7f}.s{color:#9fd3ff}.c{color:#6f82b3}.f{color:#c9b8ff}
+.track{position:absolute;right:-8px;bottom:-6px;width:min(330px,78%);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 24px 50px -18px rgba(11,21,48,.35)}
+@media(max-width:560px){.track{position:relative;right:auto;bottom:auto;width:100%;margin-top:14px}}
+.track h4{margin:0 0 2px;font-size:14px}
+.track .sub{font-size:13px;color:var(--muted);margin-bottom:12px}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:center;font-size:14px;padding:5px 0;position:relative}
+.steps li::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px light-dark(#dcfce7,#0f3020);margin-left:3px}
+.steps li.now::before{background:var(--blue);box-shadow:0 0 0 4px light-dark(#dbe7ff,#16295a)}
+.steps li time{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.chip{font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:99px;background:light-dark(#dcfce7,#0f3020);color:light-dark(#166534,#86efac)}
+.sample{font-size:13px;color:var(--muted);margin-top:44px}
+@media(max-width:560px){.sample{margin-top:10px}}
+
+/* Proof strip */
+.strip{border-block:1px solid var(--line);background:var(--soft)}
+.strip .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+@media(max-width:820px){.strip .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.strip b{display:block;font-size:clamp(22px,2.4vw,30px);letter-spacing:-.02em;color:var(--ink)}
+.strip span{font-size:15px;color:var(--muted)}
+.strip.band{padding-block:34px}
+
+/* Section heads */
+.head{max-width:760px;margin-bottom:clamp(32px,4vw,56px)}
+.head h2{margin-bottom:14px}
+.kicker{font-weight:650;color:var(--blue);margin-bottom:12px;font-size:16px}
+
+/* Features */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:960px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}}
+.feat{padding:26px;border:1px solid var(--line);border-radius:16px;background:var(--bg)}
+.feat svg{width:40px;height:40px;margin-bottom:16px;color:var(--blue)}
+.feat h3{margin-bottom:8px}
+.feat p{color:var(--muted);font-size:15.5px}
+
+/* How it works */
+.how{background:var(--soft)}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;counter-reset:s}
+@media(max-width:820px){.flow{grid-template-columns:minmax(0,1fr)}}
+.flow div{background:var(--bg);border-radius:16px;padding:26px;border:1px solid var(--line);position:relative}
+.flow .tag{display:inline-block;font-weight:650;font-size:14px;color:#fff;background:var(--blue);border-radius:8px;padding:3px 10px;margin-bottom:14px}
+.flow h3{margin-bottom:8px}
+.flow p{color:var(--muted);font-size:15.5px}
+.flow code{font-size:13px;background:var(--soft);padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
+
+/* Developers */
+.dev{background:var(--deep);color:#e8edf7}
+.dev .lead{color:#a9b7d8}
+.dev .kicker{color:#ff9b7f}
+.dev .wrap{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(32px,5vw,72px);align-items:start}
+@media(max-width:960px){.dev .wrap{grid-template-columns:minmax(0,1fr)}}
+.dev ul{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:14px}
+.dev li{display:grid;grid-template-columns:22px 1fr;gap:12px;color:#c8d3ee}
+.dev li svg{width:22px;height:22px;color:#ff9b7f;margin-top:2px}
+.dev li b{color:#fff}
+.code{background:#060c1c;border-radius:16px;border:1px solid #1e2d55;overflow:hidden}
+.tabs{display:flex;gap:4px;padding:10px;background:#0d1733;border-bottom:1px solid #1e2d55;align-items:center}
+.tabs button{background:none;border:0;color:#8ea2d6;font:inherit;font-size:14px;font-weight:600;padding:0 14px;min-height:40px;border-radius:8px;cursor:pointer}
+.tabs button[aria-selected=true]{background:#1a2a57;color:#fff}
+.tabs .copy{margin-left:auto;border:1px solid #2a3c70}
+.code pre{padding:22px;font-size:13.5px;line-height:1.7;color:#dbe4ff;min-height:290px}
+
+/* Deploy */
+.deploy .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media(max-width:820px){.deploy .pair{grid-template-columns:minmax(0,1fr)}}
+.opt{border-radius:18px;padding:clamp(26px,3vw,38px);border:1px solid var(--line)}
+.opt.cloud{background:var(--blue);color:#fff;border-color:var(--blue)}
+.opt.cloud p,.opt.cloud li{color:#e0e9ff}
+.opt h3{font-size:24px;margin-bottom:10px}
+.opt p{color:var(--muted)}
+.opt ul{margin:18px 0 0;padding-left:20px;display:grid;gap:6px;color:var(--muted)}
+.soon{display:inline-block;font-size:13px;font-weight:650;padding:3px 10px;border-radius:99px;background:light-dark(#fff1ec,#3a1a12);color:var(--coral);margin-bottom:12px}
+.opt.cloud .soon{background:rgba(255,255,255,.16);color:#fff}
+
+/* Pricing */
+.pricing{background:var(--soft)}
+.plans{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+@media(max-width:1100px){.plans{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.plans{grid-template-columns:minmax(0,1fr)}}
+.plan{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column}
+.plan.pick{border:2px solid var(--blue);box-shadow:0 20px 40px -24px rgba(37,99,235,.6)}
+.plan .tagline{font-size:13px;font-weight:650;color:var(--blue);min-height:20px}
+.plan h3{margin:4px 0 12px}
+.plan .price{font-size:34px;font-weight:750;letter-spacing:-.02em}
+.plan .price small{font-size:15px;font-weight:500;color:var(--muted)}
+.plan .vol{color:var(--ink);font-weight:600;margin:4px 0 14px;font-size:15px}
+.plan ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px;color:var(--muted)}
+.plan li{padding-left:22px;position:relative}
+.plan li::before{content:"";position:absolute;left:2px;top:.55em;width:10px;height:6px;border-left:2px solid var(--blue);border-bottom:2px solid var(--blue);transform:rotate(-45deg)}
+.note{margin-top:22px;font-size:14.5px;color:var(--muted);max-width:80ch}
+
+/* Trust */
+.trust .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:960px){.trust .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.trust .grid{grid-template-columns:minmax(0,1fr)}}
+.trust .feat{border:0;padding:0;background:none}
+.trust .feat h3{font-size:18px}
+
+/* CTA + footer */
+.final{background:linear-gradient(120deg,var(--deep),#173a9a);color:#fff;text-align:center}
+.final h2{margin-bottom:14px}
+.final p{color:#c8d3ee;max-width:56ch;margin:0 auto 28px;font-size:18px}
+.final .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.final .btn.ghost{color:#fff;border-color:rgba(255,255,255,.35)}
+footer{background:var(--deep);color:#a9b7d8;font-size:15px}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:32px}
+@media(max-width:820px){footer .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+footer h4{color:#fff;margin:0 0 12px;font-size:15px}
+footer ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+footer a{text-decoration:none}footer a:hover{color:#fff}
+footer .logo{color:#fff;margin-bottom:12px}
+footer .legal{border-top:1px solid #1e2d55;margin-top:40px;padding-top:22px;grid-column:1/-1;font-size:14px}
+</style>
+</head>
+<body>
+
+<header>
+  <nav class="nav" aria-label="Main">
+    <a class="logo" href="/" aria-label="FlyttMail home">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M7 10.5h18v11H7z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="m7.5 11 8.5 6.5 8.5-6.5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="25" cy="10" r="3.4" fill="#ff5a36" stroke="#2563eb" stroke-width="1.6"/></svg>
+      FlyttMail
+    </a>
+    <ul>
+      <li><a href="#product">Product</a></li>
+      <li><a href="#developers">Developers</a></li>
+      <li><a href="#deploy">Cloud or self-hosted</a></li>
+      <li><a href="#pricing">Pricing</a></li>
+      <li><a href="#security">Security</a></li>
+    </ul>
+    <div class="end">
+      <a class="signin" href="/console">Sign in</a>
+      <a class="btn primary" href="#start">Get early access</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+<section class="band hero">
+  <div class="wrap">
+    <div>
+      <span class="badge"><i></i>Early access</span>
+      <h1>Email infrastructure you can trust, and own.</h1>
+      <p class="lead">Send transactional and marketing email through one API. Authenticate your domains, follow every message from acceptance to the inbox, and get signed webhooks for every event, in our cloud or, soon, on your own servers.</p>
+      <div class="cta">
+        <a class="btn primary" href="#start">Get early access</a>
+        <a class="btn ghost" href="#developers">See the API</a>
+      </div>
+      <p class="fine">Built for developers, product teams and businesses that need email to just arrive.</p>
+    </div>
+
+    <div class="stage" role="img" aria-label="An email sent with one API call, then delivered: accepted, queued, sent and delivered, with DKIM and SPF passing and a signed webhook">
+      <div class="win">
+        <div class="bar"><b></b><b></b><b></b><span>send.ts</span></div>
+<pre><span class="k">const</span> res = <span class="k">await</span> <span class="f">fetch</span>(<span class="s">"<span data-origin>https://your-flyttmail-host</span>/v1/emails"</span>, {
+  method: <span class="s">"POST"</span>,
+  headers: {
+    Authorization: <span class="s">`Bearer ${FLYTTMAIL_API_KEY}`</span>,
+    <span class="s">"Idempotency-Key"</span>: order.id,
+  },
+  body: JSON.<span class="f">stringify</span>({
+    from: <span class="s">"Acme &lt;orders@acme.example&gt;"</span>,
+    to: customer.email,
+    template_id: <span class="s">"order-receipt"</span>,
+    variables: { order: order.number },
+  }),
+});
+<span class="c">// 202 accepted: queued for delivery</span></pre>
+      </div>
+      <div class="track">
+        <h4>Order receipt #10482</h4>
+        <div class="sub">to ada@example.org</div>
+        <ol class="steps">
+          <li>Accepted<time>09:41:02</time></li>
+          <li>Queued<time>09:41:02</time></li>
+          <li>Sent via own MTA<time>09:41:03</time></li>
+          <li class="now">Delivered<time>09:41:04</time></li>
+        </ol>
+        <div class="chips"><span class="chip">DKIM pass</span><span class="chip">SPF pass</span><span class="chip">Webhook signed</span></div>
+      </div>
+      <p class="sample">Example message for illustration.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band strip" aria-label="At a glance">
+  <div class="wrap">
+    <div><b>One API</b><span>for transactional and marketing mail</span></div>
+    <div><b>Every event</b><span>signed and retried until received</span></div>
+    <div><b>2048-bit DKIM</b><span>on every domain you add</span></div>
+    <div><b>Cloud or yours</b><span>managed service or self-hosted</span></div>
+  </div>
+</section>
+
+<section class="band" id="product">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Product</p>
+      <h2>Everything between your app and the inbox.</h2>
+      <p class="lead">FlyttMail handles the parts of email that are hard to get right: authentication, reputation, retries, bounces, complaints and the record of what happened.</p>
+    </div>
+    <div class="grid" id="features"></div>
+  </div>
+</section>
+
+<section class="band how">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">How it works</p>
+      <h2>From first domain to first delivery in minutes.</h2>
+    </div>
+    <div class="flow">
+      <div><span class="tag">Add your domain</span><h3>Publish three records</h3><p>FlyttMail creates a DKIM key and gives you the DKIM, SPF and bounce records to publish. It checks them for you and keeps checking every day.</p></div>
+      <div><span class="tag">Send</span><h3>One call, accepted in milliseconds</h3><p>Send one email or a batch of 100 with <code>POST /v1/emails</code>. An <code>Idempotency-Key</code> makes retries safe: one key, one send.</p></div>
+      <div><span class="tag">Follow it</span><h3>See every step</h3><p>Each email shows its status, every delivery attempt and each recipient's answer. Signed webhooks tell your systems as it happens.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band dev" id="developers">
+  <div class="wrap">
+    <div>
+      <p class="kicker">Developers</p>
+      <h2>An API that tells you the truth.</h2>
+      <p class="lead" style="margin-top:14px">Clear statuses, predictable errors and an OpenAPI contract every response is tested against.</p>
+      <ul>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Honest delivery states.</b> If a server drops the connection after your message, the email is marked uncertain and never sent twice.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Standard Webhooks signatures.</b> Verify every event with the open-source libraries, and replay any delivery.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Scoped API keys.</b> Full access, or send-only keys limited to one domain.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Searchable message log.</b> Find any email by recipient, sender, tag, subject or time.</span></li>
+      </ul>
+    </div>
+    <div class="code">
+      <div class="tabs" role="tablist" aria-label="Code examples">
+        <button role="tab" id="tab-curl" aria-selected="true" data-k="curl">cURL</button>
+        <button role="tab" id="tab-node" aria-selected="false" data-k="node">Node.js</button>
+        <button role="tab" id="tab-hook" aria-selected="false" data-k="hook">Webhook</button>
+        <button class="copy" id="copy" type="button">Copy</button>
+      </div>
+      <pre id="snippet" role="tabpanel" aria-labelledby="tab-curl"></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band deploy" id="deploy">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Cloud or self-hosted</p>
+      <h2>Your email, where you need it.</h2>
+      <p class="lead">Start on the managed service. When you need your own infrastructure, run the same platform on your own servers.</p>
+    </div>
+    <div class="pair">
+      <div class="opt cloud">
+        <span class="soon">Early access</span>
+        <h3>FlyttMail Cloud</h3>
+        <p>We run the servers, the sending IPs and their reputation. You get the API, the console and the support.</p>
+        <ul><li>Shared or dedicated IPs with automatic warm-up</li><li>Automatic bounce and complaint handling</li><li>Monitoring and failover between providers</li></ul>
+      </div>
+      <div class="opt">
+        <span class="soon">Coming</span>
+        <h3>FlyttMail Self-hosted</h3>
+        <p>An annual licence to run FlyttMail on your own servers, for teams with data-residency, compliance or cost requirements.</p>
+        <ul><li>Deployment automation and updates</li><li>Security patches, backup and restore tools</li><li>You keep your infrastructure and your delivery providers</li></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band pricing" id="pricing">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Pricing</p>
+      <h2>Start free. Pay as you grow.</h2>
+      <p class="lead">Authentication, abuse protection, suppressions and unsubscribe handling are included on every plan, never sold as extras.</p>
+    </div>
+    <div class="plans" id="plans"></div>
+    <p class="note">Proposed pricing for launch; prices and allowances may change before general availability. Usage above a plan's allowance is metered separately. Dedicated IPs, extra capacity and extended retention are available as add-ons.</p>
+  </div>
+</section>
+
+<section class="band trust" id="security">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Security</p>
+      <h2>Built so your data stays yours.</h2>
+    </div>
+    <div class="grid" id="trust"></div>
+  </div>
+</section>
+
+<section class="band final" id="start">
+  <div class="wrap">
+    <h2>Ready to send with FlyttMail?</h2>
+    <p>FlyttMail is in early access. Accounts are set up by our team; once yours is ready, sign in to the console with your API key.</p>
+    <div class="cta">
+      <a class="btn light" href="/console">Sign in to the console</a>
+      <a class="btn ghost" href="#pricing">Compare plans</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <div>
+      <a class="logo" href="/"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M7 10.5h18v11H7z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="m7.5 11 8.5 6.5 8.5-6.5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="25" cy="10" r="3.4" fill="#ff5a36" stroke="#2563eb" stroke-width="1.6"/></svg>FlyttMail</a>
+      <p>Email infrastructure for developers and businesses.</p>
+    </div>
+    <div><h4>Product</h4><ul><li><a href="#product">Features</a></li><li><a href="#deploy">Cloud and self-hosted</a></li><li><a href="#pricing">Pricing</a></li></ul></div>
+    <div><h4>Developers</h4><ul><li><a href="#developers">API</a></li><li><a href="#developers">Webhooks</a></li><li><a href="/health">Status</a></li></ul></div>
+    <div><h4>Account</h4><ul><li><a href="/console">Sign in</a></li><li><a href="#start">Get early access</a></li><li><a href="#security">Security</a></li></ul></div>
+    <p class="legal">© <span id="year"></span> FlyttMail. All rights reserved.</p>
+  </div>
+</footer>
+
+<script>
+{
+  const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const features = [
+    ['<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>', 'Send API', 'Single emails and batches of 100, scheduling up to 30 days ahead, templates with variables, attachments and safe retries with idempotency keys.'],
+    ['<path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/>', 'Domain authentication', 'A 2048-bit DKIM key per domain, SPF and a bounce return path, verified for you and re-checked daily. If records disappear, sending stops before it hurts you.'],
+    ['<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>', 'Signed webhooks', 'Every delivery, bounce, complaint, open and click, signed with Standard Webhooks, retried for about a day, with a delivery log and replay.'],
+    ['<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', 'Message logs', 'Search by recipient, sender, tag, subject or time. See each attempt, the provider used and every recipient\'s answer, plus one activity feed for everything.'],
+    ['<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>', 'Reputation care', 'Automatic IP warm-up, limits per mailbox provider, dedicated IP pools, and complaints and hard bounces suppressed before they cost you.'],
+    ['<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h4"/>', 'Broadcasts and automations', 'Templates, audiences, broadcasts and automations in the console, with one-click unsubscribe handled for you.'],
+  ];
+  document.getElementById('features').innerHTML = features.map(([d, t, p]) => `<div class="feat">${icon(d)}<h3>${t}</h3><p>${p}</p></div>`).join('');
+
+  const trust = [
+    ['<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Secrets in a vault', 'DKIM private keys and webhook secrets live in a dedicated secret store, never in the database.'],
+    ['<path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/>', 'Tenant isolation', 'Row-level security in the database keeps every organization\'s data separate, on every query.'],
+    ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><path d="m3 3 18 18"/>', 'Content out of telemetry', 'Message bodies never go into logs or metrics. Content is kept only as long as your retention allows.'],
+    ['<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>', 'Abuse protection', 'Content screening, enforcement and automatic suppression keep the platform\'s reputation, and yours, clean.'],
+  ];
+  document.getElementById('trust').innerHTML = trust.map(([d, t, p]) => `<div class="feat">${icon(d)}<h3>${t}</h3><p>${p}</p></div>`).join('');
+
+  const plans = [
+    ['', 'Free', '$0', '3,000 emails / month', ['One project', 'API access', 'Basic templates', 'Delivery logs']],
+    ['', 'Developer', '$19', '20,000 emails / month', ['Multiple projects', 'Webhooks', 'Scheduling', 'API and SMTP access', 'Basic analytics']],
+    ['Most popular', 'Business', '$79', '100,000 emails / month', ['Advanced templates', 'Campaign management', 'Automation', 'Advanced analytics', 'Team management', 'Priority support']],
+    ['', 'Scale', '$249', '500,000 emails / month', ['Advanced delivery routing', 'Higher throughput limits', 'Enhanced monitoring', 'Advanced integrations', 'Priority assistance']],
+    ['', 'Enterprise', 'Custom', 'Custom volume', ['Dedicated infrastructure', 'Custom sending capacity', 'Private deployment options', 'Enterprise security', 'SLA agreements', 'Custom support']],
+  ];
+  document.getElementById('plans').innerHTML = plans.map(([tag, name, price, vol, items]) =>
+    `<div class="plan${tag ? ' pick' : ''}"><div class="tagline">${tag}</div><h3>${name}</h3><div class="price">${price}${price.startsWith('$') ? '<small> / month</small>' : ''}</div><div class="vol">${vol}</div><ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul></div>`).join('');
+
+  const base = location.origin;
+  document.querySelectorAll('[data-origin]').forEach((el) => (el.textContent = base));
+  const snippets = {
+    curl: `curl -X POST ${base}/v1/emails \\
+  -H "Authorization: Bearer $FLYTTMAIL_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: welcome-4821" \\
+  -d '{
+    "from": "Acme <hello@acme.example>",
+    "to": "ada@example.org",
+    "subject": "Welcome to Acme",
+    "html": "<p>Thanks for joining.</p>",
+    "tags": [{ "name": "category", "value": "welcome" }]
+  }'
+
+# 202 Accepted
+# { "object": "email", "id": "0193…", "status": "queued" }`,
+    node: `const res = await fetch("${base}/v1/emails", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.FLYTTMAIL_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    from: "Acme <hello@acme.example>",
+    to: ["ada@example.org"],
+    subject: "Your invoice",
+    text: "Your invoice is attached.",
+    scheduled_at: "2027-01-05T08:00:00Z",
+  }),
+});
+
+const email = await res.json(); // { id, status: "scheduled" }`,
+    hook: `import { Webhook } from "standardwebhooks";
+
+const wh = new Webhook(process.env.FLYTTMAIL_WEBHOOK_SECRET);
+
+app.post("/webhooks/flyttmail", (req, res) => {
+  // Throws if the signature or timestamp is wrong.
+  const event = wh.verify(req.rawBody, req.headers);
+
+  if (event.type === "email.bounced") {
+    markUndeliverable(event.data.to);
+  }
+  res.sendStatus(200);
+});`,
+  };
+  const tabs = [...document.querySelectorAll('.tabs [role=tab]')];
+  const pre = document.getElementById('snippet');
+  let current = 'curl';
+  const show = (k) => {
+    current = k;
+    pre.textContent = snippets[k];
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.k === k)));
+    pre.setAttribute('aria-labelledby', `tab-${k}`);
+  };
+  tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.k)));
+  show('curl');
+  const copy = document.getElementById('copy');
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(snippets[current]); copy.textContent = 'Copied'; }
+    catch { copy.textContent = 'Select and copy'; }
+    setTimeout(() => (copy.textContent = 'Copy'), 1600);
+  });
+  document.getElementById('year').textContent = new Date().getFullYear();
+}
+</script>
+</body>
+</html>

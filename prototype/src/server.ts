@@ -37,8 +37,13 @@ export function buildServer(ctx: Omit<AppContext, 'resolver'> & { resolver?: Dns
     return reply.code(500).send({ error: { code: 'internal_error', message: 'Something went wrong' } });
   });
 
-  const dashboard = readFileSync(fileURLToPath(new URL('../public/index.html', import.meta.url)), 'utf8');
-  app.get('/', async (_req, reply) => reply.type('text/html').header('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'").send(dashboard));
+  // The homepage at /, the customer console at /console (both self-contained pages: nothing loaded from elsewhere).
+  const page = (file: string) => readFileSync(fileURLToPath(new URL(`../public/${file}`, import.meta.url)), 'utf8');
+  const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
+  const home = page('home.html');
+  const dashboard = page('index.html');
+  app.get('/', async (_req, reply) => reply.type('text/html').header('content-security-policy', csp).send(home));
+  app.get('/console', async (_req, reply) => reply.type('text/html').header('content-security-policy', csp).send(dashboard));
 
   emailRoutes(app, full);
   platformRoutes(app, full);

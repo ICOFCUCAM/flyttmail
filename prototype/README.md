@@ -6,6 +6,10 @@ delivery intelligence and abuse protection, with delivery through Amazon SES, ot
 - **Source documents (verbatim):** [`docs/source/`](../docs/source/)
 - **Plan:** [`docs/EXECUTION_PLAN.md`](../docs/EXECUTION_PLAN.md): vision, architecture, ecosystem roles, roadmap
 - **Onboarding register:** [`docs/ONBOARDING_REGISTER.md`](../docs/ONBOARDING_REGISTER.md): what is needed to execute it
+- **Pages:** the homepage (`public/home.html`) at `/`, the customer console (`public/index.html`) at `/console`. Both
+  are single files that load nothing from other sites (the page's content security policy allows only itself).
+  The homepage's prices are the proposed ones of plan §9.1 and are marked so; accounts are still created by an
+  operator (early access), so its calls to action lead to the console's sign-in.
 
 ## Prototype quick start
 
