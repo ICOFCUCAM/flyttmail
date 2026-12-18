@@ -15,7 +15,10 @@ import { insertEmail, prepareEmail, reserveQuota } from './services/emails.ts';
 import { fanOutBroadcast, type BroadcastRow } from './services/broadcasts.ts';
 import { advanceRun, type RunRow } from './services/automations.ts';
 import { evaluateAccounts, forwardSecurityEvents } from './services/security.ts';
-import { reserve, settle, nextDayStart, type Reservation } from './services/warmup.ts';
+import { reserve, settle, nextDayStart, type Reservation, type GroupCounts } from './services/warmup.ts';
+import { classifyDomains } from './services/mailbox-providers.ts';
+import type { DnsResolver } from './services/domains.ts';
+import { domainOf } from './lib/util.ts';
 
 /** nodemailer's default DKIM header list, plus Feedback-ID (Gmail only trusts it when signed). */
 const DKIM_SIGNED_HEADERS =
@@ -36,6 +39,8 @@ export interface WorkerDeps {
   config: Config;
   providers: Provider[];
   fetchImpl?: typeof fetch;
+  /** MX lookups that tell Google Workspace / Microsoft 365 domains apart for the warm-up limits. */
+  resolver?: DnsResolver;
 }
 
 function claimEmails(db: DB, limit: number): EmailRow[] {
@@ -132,8 +137,10 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
   let chain = providers;
   let reservation: Reservation | undefined;
   let sentVia: ProviderName | null = null;
+  let groupOf = new Map<string, string>();
   if (capped.size > 0 && providers.some((p) => capped.has(p.name))) {
-    reservation = reserve(db, config.warmup, recipients.length, Boolean(email.broadcast_id));
+    groupOf = await classifyDomains(db, recipients.map(domainOf), deps.resolver);
+    reservation = reserve(db, config.warmup, countByGroup(recipients, groupOf), Boolean(email.broadcast_id));
     if (!reservation) chain = providers.filter((p) => !capped.has(p.name));
     if (chain.length === 0) {
       holdForWarmup(db, email, recipients);
@@ -154,8 +161,8 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
   }
   if (reservation) {
     // Count only what this attempt's own-IP provider accepted; release the rest of the reservation.
-    const accepted = results.filter((r) => r.outcome === 'accepted').length;
-    settle(db, reservation, sentVia && capped.has(sentVia) ? accepted : 0);
+    const accepted = results.filter((r) => r.outcome === 'accepted').map((r) => r.recipient);
+    settle(db, reservation, countByGroup(sentVia && capped.has(sentVia) ? accepted : [], groupOf));
   }
 
   transaction(db, () => {
@@ -197,6 +204,15 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
          sent_at = CASE WHEN ? > 0 THEN COALESCE(sent_at, ?) ELSE sent_at END WHERE id = ?`,
     ).run(status, attempt, next, JSON.stringify(status === 'deferred' ? deferred : []), lastError, provider, messageId, accepted.n, now(), email.id);
   });
+}
+
+function countByGroup(recipients: string[], groupOf: Map<string, string>): GroupCounts {
+  const out: GroupCounts = {};
+  for (const r of recipients) {
+    const g = (groupOf.get(domainOf(r)) ?? 'other') as keyof GroupCounts;
+    out[g] = (out[g] ?? 0) + 1;
+  }
+  return out;
 }
 
 /** Today's warm-up limit is used up: wait for the next UTC day. Not a delivery attempt. */

@@ -239,7 +239,8 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   PRIMARY KEY (account_id, day)
 );
 
--- IP warm-up (services/warmup.ts): one row per UTC day for the pool of own sending IPs.
+-- IP warm-up (services/warmup.ts): one row per UTC day for the own sending IPs in total (pool 'own')
+-- and for each separately limited mailbox provider (pool 'own:gmail', 'own:microsoft', 'own:yahoo').
 -- used/broadcast_used count recipients reserved or accepted; cap is fixed when the day starts.
 CREATE TABLE IF NOT EXISTS warmup_days (
   pool TEXT NOT NULL,
@@ -251,6 +252,13 @@ CREATE TABLE IF NOT EXISTS warmup_days (
   reason TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (pool, day)
+);
+
+-- Mailbox provider of recipient domains found from MX records (services/mailbox-providers.ts).
+CREATE TABLE IF NOT EXISTS mailbox_providers (
+  domain TEXT PRIMARY KEY,
+  grp TEXT NOT NULL,
+  checked_at TEXT NOT NULL
 );
 `;
 

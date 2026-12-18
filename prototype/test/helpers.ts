@@ -42,7 +42,7 @@ export async function setup(opts: { plan?: string; providers?: Provider[]; confi
     return { status: res.statusCode, body: res.body ? (res.headers['content-type']?.includes('json') ? res.json() : res.body) : null, headers: res.headers };
   };
   const work = async (fetchImpl?: typeof fetch) => {
-    for (let i = 0; i < 5; i++) if (!(await tick({ db, config, providers, fetchImpl }))) break;
+    for (let i = 0; i < 5; i++) if (!(await tick({ db, config, providers, fetchImpl, resolver: dns }))) break;
   };
   const outbox = () => {
     try {

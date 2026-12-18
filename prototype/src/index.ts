@@ -16,7 +16,7 @@ if (app) await app.listen({ port: config.port, host: config.host });
 const relay = role !== 'worker' && config.smtpRelayPort ? createSmtpRelay(db, config, loadTls()) : null;
 relay?.listen(config.smtpRelayPort, config.host, () => console.log(`SMTP relay listening on ${config.smtpRelayPort}`));
 
-const worker = role !== 'api' ? startWorker({ db, config, providers: buildProviders(config, systemResolver) }) : null;
+const worker = role !== 'api' ? startWorker({ db, config, providers: buildProviders(config, systemResolver), resolver: systemResolver }) : null;
 console.log(`Flyttmail ${role} started; delivery chain: ${config.providers.join(' → ')}`);
 
 const shutdown = async () => {

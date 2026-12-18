@@ -130,7 +130,12 @@ The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
   - **halves** if either rate was 2.5× that.
 
   Rates are only judged once at least 50 recipients were sent that day.
-- **Broadcasts** may use at most half of a day's limit, so password resets and other transactional mail always get through.
+- **Gmail, Microsoft and Yahoo each have their own limit** besides the total. Each provider rates a new IP separately, so one busy day shouldn't send most of the volume to one of them.
+  - Each group follows the same rules on half the schedule (`WARMUP_GROUP_SHARE`): 100 each on day 1, out of 200 in total.
+  - Each grows, holds or halves on its own bounce and complaint numbers, so trouble at Microsoft doesn't slow Gmail.
+  - An email must fit the total and every group it has recipients in.
+- **How recipients are grouped.** Consumer domains are known by name: gmail.com, outlook.com/hotmail.*/live.*, yahoo.*/aol.com. Business domains on Google Workspace or Microsoft 365 are recognised from their MX records, looked up once and cached for 7 days. Everything else is "other", which only the total limits.
+- **Broadcasts** may use at most half of a day's limit, in the total and in each group, so password resets and other transactional mail always get through.
 - **Mail that doesn't fit** goes to the next provider in `DELIVERY_PROVIDERS`: a relay, if `D-23` keeps one. With no such provider, it waits until the next UTC day.
   - This is not a delivery attempt.
   - The customer sees `email.delivery_delayed` with `reason: warmup_daily_limit`.
@@ -146,11 +151,13 @@ The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
 | `WARMUP_TARGET_DAILY` | `50000` | Highest daily limit |
 | `WARMUP_BROADCAST_SHARE` | `0.5` | Share of the limit that broadcasts may use |
 | `WARMUP_MAX_BOUNCE_RATE` / `WARMUP_MAX_COMPLAINT_RATE` | `0.02` / `0.001` | Above these, hold; 2.5× these, halve |
+| `WARMUP_GROUPS` | `gmail,microsoft,yahoo` | Mailbox providers with their own limit (`none` turns this off) |
+| `WARMUP_GROUP_SHARE` | `0.5` | Each group's schedule and target as a share of the total's. Times the first step, this must be at least 50. |
 
 Postfix also limits each receiving domain to 5 parallel connections (`main.cf.in`).
 
 Not covered yet:
-- **The limit is shared by all receivers.** Gmail, Microsoft and Yahoo have no separate limits.
+- **Redacted complaints.** A complaint whose recipient Microsoft redacted counts toward the total's health but not Microsoft's, since the recipient is unknown.
 - **One pool for all own IPs.** Per-IP pools come with Stage 5 dedicated IPs.
 
 ## Operations

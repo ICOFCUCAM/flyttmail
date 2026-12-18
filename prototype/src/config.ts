@@ -41,6 +41,10 @@ export interface WarmupSettings {
   minSample: number;
   /** Grow only when the previous day used at least this share of its limit. */
   minUsedShare: number;
+  /** Mailbox providers with their own daily limit and health, besides the total (services/mailbox-providers.ts). */
+  groups: ('gmail' | 'microsoft' | 'yahoo')[];
+  /** Each group's schedule and target are this share of the total's. */
+  groupShare: number;
 }
 
 /** Most recipients one email may have (services/emails.ts). The first warm-up day must fit one email. */
@@ -186,6 +190,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       severeFactor: 2.5,
       minSample: 50,
       minUsedShare: 0.5,
+      groups: (env.WARMUP_GROUPS ?? 'gmail,microsoft,yahoo').split(',').map((g) => g.trim()).filter((g) => g && g !== 'none') as WarmupSettings['groups'],
+      groupShare: Number(env.WARMUP_GROUP_SHARE ?? 0.5),
     },
     platformDkim: loadPlatformDkim(env),
     ...overrides,
@@ -216,6 +222,13 @@ function validateWarmup(config: Config, env: NodeJS.ProcessEnv): void {
   if (!(w.growth > 1 && w.growth <= 3)) throw new Error('WARMUP_GROWTH must be above 1 and at most 3');
   if (!ints([w.targetDaily]) || w.targetDaily < w.schedule[w.schedule.length - 1]) throw new Error('WARMUP_TARGET_DAILY must be at least the last WARMUP_SCHEDULE step');
   if (!(w.broadcastShare >= 0 && w.broadcastShare <= 1)) throw new Error('WARMUP_BROADCAST_SHARE must be between 0 and 1');
+  for (const g of w.groups) {
+    if (!['gmail', 'microsoft', 'yahoo'].includes(g)) throw new Error(`WARMUP_GROUPS: unknown mailbox provider "${g}" (use gmail, microsoft, yahoo or none)`);
+  }
+  if (!(w.groupShare > 0 && w.groupShare <= 1)) throw new Error('WARMUP_GROUP_SHARE must be above 0 and at most 1');
+  if (w.groups.length > 0 && Math.ceil(w.schedule[0] * w.groupShare) < MAX_RECIPIENTS_PER_EMAIL) {
+    throw new Error(`WARMUP_SCHEDULE × WARMUP_GROUP_SHARE must start at ${MAX_RECIPIENTS_PER_EMAIL} or more (one email can have that many recipients)`);
+  }
   if (!(w.maxBounceRate > 0 && w.maxBounceRate < 1) || !(w.maxComplaintRate > 0 && w.maxComplaintRate < 1)) {
     throw new Error('WARMUP_MAX_BOUNCE_RATE and WARMUP_MAX_COMPLAINT_RATE must be between 0 and 1');
   }

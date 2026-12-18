@@ -75,7 +75,7 @@ const accepting = (name: 'smtp' | 'ses'): Provider & { got: number } => {
 
 test('worker: over the limit, mail waits for the next UTC day (not an attempt)', async () => {
   const own = accepting('smtp');
-  const t = await setup({ providers: [own], config: { warmup: { ...w, schedule: [50], targetDaily: 50 } } });
+  const t = await setup({ providers: [own], config: { warmup: { ...w, schedule: [50], targetDaily: 50, groups: [] } } });
   await t.verifiedDomain();
   const ids: string[] = [];
   for (const tag of ['a', 'b', 'c']) ids.push((await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(25, tag), subject: 's', text: 't' })).body.id);
@@ -95,7 +95,7 @@ test('worker: over the limit, mail waits for the next UTC day (not an attempt)',
 test('worker: over the limit, mail overflows to a fallback relay when the chain has one (D-23)', async () => {
   const own = accepting('smtp');
   const relay = accepting('ses');
-  const t = await setup({ providers: [own, relay], config: { warmup: { ...w, schedule: [50], targetDaily: 50 } } });
+  const t = await setup({ providers: [own, relay], config: { warmup: { ...w, schedule: [50], targetDaily: 50, groups: [] } } });
   await t.verifiedDomain();
   for (const tag of ['a', 'b', 'c']) await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(25, tag), subject: 's', text: 't' });
   await t.work();
@@ -104,7 +104,7 @@ test('worker: over the limit, mail overflows to a fallback relay when the chain 
 
 test('worker: only recipients the own MTA accepted count toward the limit', async () => {
   const rejecting: Provider = { name: 'smtp', deliver: async (m) => ({ provider: 'smtp', final: false, messageId: 'q', results: m.envelope.to.map((r, i) => ({ recipient: r, outcome: i < 5 ? ('accepted' as const) : ('bounced' as const), response: '550' })) }) };
-  const t = await setup({ providers: [rejecting], config: { warmup: { ...w, schedule: [50], targetDaily: 50 } } });
+  const t = await setup({ providers: [rejecting], config: { warmup: { ...w, schedule: [50], targetDaily: 50, groups: [] } } });
   await t.verifiedDomain();
   await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(20, 'x'), subject: 's', text: 't' });
   await t.work();
@@ -122,4 +122,100 @@ test('config: production refuses own IPs without a warm-up setting; validates th
   assert.throws(() => loadConfig({ WARMUP_GROWTH: '1' }), /WARMUP_GROWTH/);
   assert.throws(() => loadConfig({ WARMUP_TARGET_DAILY: '100' }), /WARMUP_TARGET_DAILY/);
   assert.throws(() => loadConfig({ WARMUP_PROVIDERS: 'smtp,carrier-pigeon' }), /unknown provider/);
+});
+
+import { groupByName, groupByMx, classifyDomains, cachedGroup } from '../src/services/mailbox-providers.ts';
+import { fakeDns } from './helpers.ts';
+
+test('mailbox providers: consumer domains by name, business domains by MX (cached)', async () => {
+  assert.equal(groupByName('gmail.com'), 'gmail');
+  assert.equal(groupByName('Hotmail.co.uk'), 'microsoft');
+  assert.equal(groupByName('outlook.com'), 'microsoft');
+  assert.equal(groupByName('yahoo.no'), 'yahoo');
+  assert.equal(groupByName('aol.com'), 'yahoo');
+  assert.equal(groupByName('acme.no'), undefined);
+  assert.equal(groupByMx(['aspmx.l.google.com.', 'alt1.aspmx.l.google.com']), 'gmail');
+  assert.equal(groupByMx(['smtp.google.com']), 'gmail');
+  assert.equal(groupByMx(['acme-no.mail.protection.outlook.com']), 'microsoft');
+  assert.equal(groupByMx(['mx-eu.mail.am0.yahoodns.net']), 'yahoo');
+  assert.equal(groupByMx(['mx1.domeneshop.no']), 'other');
+  assert.equal(groupByMx(['evilgoogle.com']), 'other', 'suffix match on a label boundary');
+
+  const db = openDatabase(':memory:');
+  const dns = fakeDns();
+  dns.mx.set('workspace.test', 'aspmx.l.google.com');
+  dns.mx.set('m365.test', 'm365-test.mail.protection.outlook.com');
+  let lookups = 0;
+  const counting = { ...dns, resolveMx: async (n: string) => (lookups++, dns.resolveMx(n)) };
+  const m = await classifyDomains(db, ['workspace.test', 'm365.test', 'gmail.com', 'nomx.test'], counting);
+  assert.deepEqual(Object.fromEntries(m), { 'workspace.test': 'gmail', 'm365.test': 'microsoft', 'gmail.com': 'gmail', 'nomx.test': 'other' });
+  assert.equal(lookups, 3, 'no lookup for gmail.com');
+  await classifyDomains(db, ['workspace.test', 'm365.test'], counting);
+  assert.equal(lookups, 3, 'second time from the cache');
+  assert.equal(cachedGroup(db, 'm365.test'), 'microsoft');
+  assert.equal(cachedGroup(db, 'nomx.test'), 'other');
+});
+
+test('per-provider limits: each group gets groupShare of the schedule; an email must fit all its groups', () => {
+  const db = openDatabase(':memory:');
+  const at = new Date('2027-01-01T10:00:00Z');
+  // Total 200, Gmail/Microsoft/Yahoo 100 each on day 1.
+  assert.ok(reserve(db, w, { gmail: 50 }, false, at));
+  assert.ok(reserve(db, w, { gmail: 50 }, false, at));
+  assert.equal(reserve(db, w, { gmail: 1 }, false, at), undefined, 'Gmail full at 100');
+  assert.equal(reserve(db, w, { gmail: 1, other: 1 }, false, at), undefined, 'all or nothing');
+  assert.ok(reserve(db, w, { microsoft: 50, other: 49 }, false, at), 'other groups still flow');
+  assert.equal(reserve(db, w, { other: 2 }, false, at), undefined, 'total 200 reached (100 + 99 + 2)');
+  const s = warmupStatus(db, w, at) as { today: { used: number }; groups: Record<string, { limit: number; used: number }> };
+  assert.equal(s.today.used, 199);
+  assert.deepEqual([s.groups.gmail.limit, s.groups.gmail.used, s.groups.microsoft.used, s.groups.yahoo.used], [100, 100, 50, 0]);
+});
+
+test('per-provider limits: settle releases per group; groups grow and hold on their own numbers', async () => {
+  const db = openDatabase(':memory:');
+  const d1 = new Date('2027-01-01T10:00:00Z');
+  const r = reserve(db, w, { gmail: 40, microsoft: 40 }, false, d1)!;
+  settle(db, r, { gmail: 40, microsoft: 10 });
+  const s1 = warmupStatus(db, w, d1) as { groups: Record<string, { used: number }> };
+  assert.deepEqual([s1.groups.gmail.used, s1.groups.microsoft.used], [40, 10]);
+  assert.throws(() => settle(db, r, 5), /per group/);
+
+  // Fill Gmail and Microsoft on day 1; Microsoft recipients then hard-bounce at 4%.
+  reserve(db, w, { gmail: 60, microsoft: 50 }, false, d1);
+  reserve(db, w, { microsoft: 40 }, false, d1);
+  db.exec("INSERT INTO accounts (id, name, plan, created_at) VALUES ('acc_1','A','business','2027-01-01T00:00:00Z')");
+  db.exec("INSERT INTO emails (id, account_id, from_addr, to_json, subject, status, next_attempt_at, created_at, provider) VALUES ('em_1','acc_1','a@acme.test','[]','s','sent','2027-01-01T00:00:00Z','2027-01-01T00:00:00Z','smtp')");
+  for (let i = 0; i < 4; i++) {
+    db.prepare("INSERT INTO email_events (id, account_id, email_id, type, recipient, data_json, created_at) VALUES (?, 'acc_1', 'em_1', 'email.bounced', ?, '{\"type\":\"hard\"}', '2027-01-01T12:00:00Z')").run(`evt_${i}`, `u${i}@outlook.com`);
+  }
+  const d2 = new Date('2027-01-02T08:00:00Z');
+  const s2 = warmupStatus(db, w, d2) as { groups: Record<string, { limit: number; reason: string }> };
+  assert.equal(s2.groups.gmail.limit, 100, 'Gmail: clean, grows to the next step (step 1 is 200 × 0.5)');
+  assert.match(s2.groups.gmail.reason, /^grew/);
+  assert.equal(s2.groups.microsoft.limit, 100);
+  assert.match(s2.groups.microsoft.reason, /^held: .*hard bounces 4%/);
+});
+
+test('worker: Gmail recipients wait when the Gmail limit is full, others still go', async () => {
+  const own = accepting('smtp');
+  const t = await setup({ providers: [own], config: { warmup: { ...w, schedule: [100], targetDaily: 100, groups: ['gmail'], groupShare: 0.5 } } });
+  t.dns.mx.set('workspace.test', 'aspmx.l.google.com');
+  await t.verifiedDomain();
+  const send = async (to: string[]) => (await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to, subject: 's', text: 't' })).body.id as string;
+  const a = await send(recipients(30, 'g').map((r) => r.replace('example.org', 'gmail.com')));
+  const b = await send(recipients(30, 'w').map((r) => r.replace('example.org', 'workspace.test')));
+  const c = await send(recipients(30, 'o'));
+  await t.work();
+  const status = (id: string) => (t.db.prepare('SELECT status FROM emails WHERE id = ?').get(id) as { status: string }).status;
+  assert.deepEqual([status(a), status(b), status(c)], ['sent', 'queued', 'sent'], 'Workspace domain is Gmail by MX: 30 + 30 > 50');
+  assert.equal(own.got, 60);
+});
+
+test('config: WARMUP_GROUPS and WARMUP_GROUP_SHARE are checked', () => {
+  assert.deepEqual(loadConfig({}).warmup.groups, ['gmail', 'microsoft', 'yahoo']);
+  assert.deepEqual(loadConfig({ WARMUP_GROUPS: 'none' }).warmup.groups, []);
+  assert.throws(() => loadConfig({ WARMUP_GROUPS: 'gmail,proton' }), /unknown mailbox provider/);
+  assert.throws(() => loadConfig({ WARMUP_GROUP_SHARE: '0' }), /WARMUP_GROUP_SHARE/);
+  assert.throws(() => loadConfig({ WARMUP_SCHEDULE: '60,100' }), /× WARMUP_GROUP_SHARE must start at 50/);
+  assert.doesNotThrow(() => loadConfig({ WARMUP_SCHEDULE: '60,100', WARMUP_GROUPS: 'none' }));
 });
