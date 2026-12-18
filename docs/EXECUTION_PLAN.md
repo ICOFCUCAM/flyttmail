@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.2 (2026-12-18).
+> **Status:** Living document, v1.3 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -959,7 +959,7 @@ email-infrastructure/
 
 Where the prototype's code goes when it is ported (WP 0.7):
 
-| Prototype (`flyttmail`) | Target location |
+| Prototype (`prototype/`) | Target location |
 |-------------------------|-----------------|
 | `src/server.ts`, `src/routes/*` | `apps/api/` (NestJS modules, §3.3) |
 | `src/routes/admin.ts` | `apps/api/` admin module, used by `apps/admin-console/` |
@@ -1757,7 +1757,7 @@ infrastructure, support, payment fees and abuse handling.
 
 ## 10. Prototype reference (what exists today)
 
-- **Run it:** see the repository `README.md`. `npm test` runs 18 end-to-end tests covering auth, domains, sending,
+- **Run it:** see [`prototype/README.md`](../prototype/README.md). `npm test` runs 18 end-to-end tests covering auth, domains, sending,
   idempotency, validation, scheduling, quotas, templates, suppressions, bounces, failover, webhooks, tracking,
   broadcasts, automation, auto-suspend, OPALAVA forwarding and SES feedback.
 - **API surface:** `/v1/emails` (+ `/batch`, `/:id`, `/:id/cancel`), `/v1/domains`, `/v1/api-keys`,
@@ -1834,6 +1834,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.3: repository restructured to the §3.9 layout: prototype moved to `prototype/` (18/18 tests pass there), placeholder READMEs for every folder, npm workspaces + Turborepo, local `docker-compose.yml`. WP 0.1 Done; WP 0.7 in progress (making the repository private is pending, `A-10`). |
 | 2026-12-18 | v1.2: brand changed to **FlyttMail** (replaces NkongMail); `D-02` changed to use the existing `ICOFCUCAM/flyttmail` as the product repository, made private and restructured (replaces the new-repository choice). Found that the repository is public; `A-10` is now "make it private". |
 | 2026-12-18 | v1.1: product-owner decisions recorded. `D-03` brand **NkongMail** (pending `L-06`, `B-07`); `D-01` ADR-005 baseline frozen; `D-02` new private repository (proposed `ICOFCUCAM/nkongmail`); `D-18` self-hosted edition before own SMTP. §12 rewritten into decided and open lists. |
 | 2026-12-17 | v1.0: implementation outline rearranged by Blueprint B stage. §8.1 programme structure (was 8.0); §8.2–8.7 hold Stages 1–6 with the phases' work packages in numeric order; Phase 4 split into its security track (Stage 4, §8.5) and its routing and self-hosted track (Stage 5, weeks 17–20, §8.6), with the acceptance criteria split to match; release gates renumbered to §8.8. No work-package text changed. New [Implementation Register](./IMPLEMENTATION_REGISTER.md) tracks all 73 work packages; How-to step 4 added. |

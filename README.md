@@ -1,54 +1,53 @@
-# Flyttmail (EIP prototype)
+# FlyttMail
 
-Proprietary email infrastructure and delivery platform: email API, SMTP relay, templates, campaigns, automation,
-delivery intelligence and abuse protection, with delivery through Amazon SES, other relays or the platform's own MTA.
+Proprietary email infrastructure platform: email API, SMTP relay, templates, campaigns, automation, delivery
+intelligence and abuse protection. Sold as managed cloud, self-hosted (through DEPLOYPRO) and private enterprise
+editions. *FlyttMail* is the chosen brand, pending trademark and domain checks (`L-06`, `B-07`).
 
-- **Source documents (verbatim):** [`docs/source/`](docs/source/)
-- **Plan:** [`docs/EXECUTION_PLAN.md`](docs/EXECUTION_PLAN.md): vision, architecture, ecosystem roles, roadmap
-- **Onboarding register:** [`docs/ONBOARDING_REGISTER.md`](docs/ONBOARDING_REGISTER.md): what is needed to execute it
+> **Proprietary and confidential.** This repository is closed-source (ADR-005). It must be private (`A-10`).
 
-## Prototype quick start
+## Where things are
 
-Requires Node.js 22.18 or later (TypeScript runs directly; no build step).
+| Path | What it is |
+|------|------------|
+| [`docs/EXECUTION_PLAN.md`](docs/EXECUTION_PLAN.md) | The execution plan: vision, architecture, security, stack, roadmap by stage, release gates |
+| [`docs/IMPLEMENTATION_REGISTER.md`](docs/IMPLEMENTATION_REGISTER.md) | Status board: every work package, its dependencies and evidence |
+| [`docs/ONBOARDING_REGISTER.md`](docs/ONBOARDING_REGISTER.md) | Decisions, accounts, credentials and infrastructure the work depends on |
+| [`docs/source/`](docs/source/) | The product owner's source documents, verbatim |
+| [`prototype/`](prototype/) | The working prototype (Fastify, SQLite); ported into the layout below stage by stage |
+| `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/` | Production monorepo layout (plan §3.9); each folder's README names its work package |
+| [`docker-compose.yml`](docker-compose.yml) | Local development dependencies: Postgres, Redis, S3-compatible storage, a mail catcher |
+
+## Working in the repository
+
+Requires Node.js 22.18 or later (see `.nvmrc`). npm workspaces with Turborepo:
 
 ```bash
 npm install
 ```
 
 ```bash
-npm run create-account -- "Acme AB" developer
-```
-
-```bash
-ALLOW_UNVERIFIED_DOMAINS=true npm start
-```
-
-Open http://localhost:3000 and sign in with the printed API key. With the default `log` provider, sent mail is
-written as `.eml` files to `data/outbox/`.
-
-```bash
-curl -X POST http://localhost:3000/v1/emails \
-  -H "Authorization: Bearer $FLYTTMAIL_API_KEY" -H "Content-Type: application/json" \
-  -d '{"from":"Acme <hello@acme.example>","to":"ada@example.org","subject":"Hi","html":"<p>Hi</p>"}'
-```
-
-```bash
 npm test
 ```
 
-## Configuration
+```bash
+npm run typecheck
+```
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `DELIVERY_PROVIDERS` | `log` | Failover chain, for example `ses,smtp,mx` |
-| `SES_REGION`, `SES_SMTP_USER`, `SES_SMTP_PASS` | — | Amazon SES (SMTP interface) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `localhost:1025` | Generic relay provider |
-| `SMTP_RELAY_PORT`, `SMTP_TLS_KEY`, `SMTP_TLS_CERT` | `0` (off) | Customer-facing SMTP relay |
-| `PUBLIC_URL` | `http://localhost:3000` | Base for tracking and unsubscribe links |
-| `HELO_HOSTNAME`, `SPF_INCLUDE`, `BOUNCE_MX_HOST` | `*.flyttmail.local` | Platform DNS identity |
-| `SIGNING_SECRET` | dev value | Signs links; required in production |
-| `ADMIN_TOKEN` | — | Enables `/admin/*` |
-| `OPALAVA_WEBHOOK_URL`, `OPALAVA_SECRET` | — | Security event forwarding |
-| `BLOCKED_LINK_DOMAINS` | — | Comma-separated link blocklist |
-| `ROLE` | `all` | `api`, `worker` or `all` |
-| `DATABASE_PATH` | `data/flyttmail.db` | SQLite file (prototype) |
+Local dependencies for the production stack (Docker required):
+
+```bash
+docker compose up -d
+```
+
+Turborepo's anonymous telemetry can be turned off on each machine:
+
+```bash
+npx turbo telemetry disable
+```
+
+## Engineering policy (Blueprint B §15)
+
+No feature is declared complete based on code volume, generated files or successful compilation alone. Each
+capability needs tests, evidence and its release gates (plan §8.8). A work package is marked **Done** in the
+Implementation Register only with a link to that evidence.

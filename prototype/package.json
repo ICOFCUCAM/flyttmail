@@ -1,0 +1,31 @@
+{
+  "name": "@flyttmail/prototype",
+  "version": "0.1.0",
+  "description": "Flyttmail: self-owned email infrastructure and delivery platform (API, queue, MTA delivery, dashboard).",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/index.ts",
+    "create-account": "node --disable-warning=ExperimentalWarning src/cli.ts create-account",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "mailparser": "^3.15.5",
+    "nodemailer": "^10.6.7",
+    "smtp-server": "^3.22.0"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
+    "@types/smtp-server": "^3.5.13",
+    "typescript": "^7.1.2"
+  }
+}

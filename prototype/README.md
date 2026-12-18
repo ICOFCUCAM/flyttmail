@@ -1,0 +1,59 @@
+# FlyttMail prototype
+
+Proprietary email infrastructure and delivery platform: email API, SMTP relay, templates, campaigns, automation,
+delivery intelligence and abuse protection, with delivery through Amazon SES, other relays or the platform's own MTA.
+
+- **Source documents (verbatim):** [`docs/source/`](../docs/source/)
+- **Plan:** [`docs/EXECUTION_PLAN.md`](../docs/EXECUTION_PLAN.md): vision, architecture, ecosystem roles, roadmap
+- **Onboarding register:** [`docs/ONBOARDING_REGISTER.md`](../docs/ONBOARDING_REGISTER.md): what is needed to execute it
+
+## Prototype quick start
+
+Requires Node.js 22.18 or later (TypeScript runs directly; no build step). Install from the repository root (npm
+workspaces), then run the commands below from `prototype/`.
+
+```bash
+npm install
+```
+
+```bash
+cd prototype
+```
+
+```bash
+npm run create-account -- "Acme AB" developer
+```
+
+```bash
+ALLOW_UNVERIFIED_DOMAINS=true npm start
+```
+
+Open http://localhost:3000 and sign in with the printed API key. With the default `log` provider, sent mail is
+written as `.eml` files to `data/outbox/`.
+
+```bash
+curl -X POST http://localhost:3000/v1/emails \
+  -H "Authorization: Bearer $FLYTTMAIL_API_KEY" -H "Content-Type: application/json" \
+  -d '{"from":"Acme <hello@acme.example>","to":"ada@example.org","subject":"Hi","html":"<p>Hi</p>"}'
+```
+
+```bash
+npm test
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `DELIVERY_PROVIDERS` | `log` | Failover chain, for example `ses,smtp,mx` |
+| `SES_REGION`, `SES_SMTP_USER`, `SES_SMTP_PASS` | — | Amazon SES (SMTP interface) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `localhost:1025` | Generic relay provider |
+| `SMTP_RELAY_PORT`, `SMTP_TLS_KEY`, `SMTP_TLS_CERT` | `0` (off) | Customer-facing SMTP relay |
+| `PUBLIC_URL` | `http://localhost:3000` | Base for tracking and unsubscribe links |
+| `HELO_HOSTNAME`, `SPF_INCLUDE`, `BOUNCE_MX_HOST` | `*.flyttmail.local` | Platform DNS identity |
+| `SIGNING_SECRET` | dev value | Signs links; required in production |
+| `ADMIN_TOKEN` | — | Enables `/admin/*` |
+| `OPALAVA_WEBHOOK_URL`, `OPALAVA_SECRET` | — | Security event forwarding |
+| `BLOCKED_LINK_DOMAINS` | — | Comma-separated link blocklist |
+| `ROLE` | `all` | `api`, `worker` or `all` |
+| `DATABASE_PATH` | `data/flyttmail.db` | SQLite file (prototype) |

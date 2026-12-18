@@ -1,0 +1,52 @@
+# Local development dependencies only (WP 0.1). Not a production or self-hosted deployment:
+# that is the DEPLOYPRO `email-platform-stack` package (infrastructure/deploypro/, WP 4.7).
+# Credentials below are local development defaults, not secrets; real ones live in the secret store (D-06).
+name: flyttmail-dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: flyttmail
+      POSTGRES_PASSWORD: flyttmail-dev
+      POSTGRES_DB: flyttmail
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flyttmail"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+
+  object-storage:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: flyttmail
+      MINIO_ROOT_PASSWORD: flyttmail-dev-only
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - object-data:/data
+
+  mailpit:
+    # Catches outbound SMTP in development so no real mail leaves the machine.
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  postgres-data:
+  redis-data:
+  object-data:
