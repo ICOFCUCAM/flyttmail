@@ -1,0 +1,96 @@
+# Checks on every push and pull request (WP 0.3, A-07). Three jobs:
+#   checks    all tests and type checks, with PostgreSQL (tenant isolation) and OpenBao, none skipped
+#   mta-e2e   the mail-server end-to-end test (infrastructure/mta/test/e2e.sh) on a throw-away runner
+#   image     the staging image (prototype/Dockerfile) builds and the app answers in it
+# Third-party actions are pinned to commit SHAs; the OpenBao download to its release checksum.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22.23'
+  OPENBAO_VERSION: '2.7.4'
+  OPENBAO_SHA256: '07da74902ea02b35acf06dd5e446e02fd8dd982f82ca06a0ae6c4e27a38d0cd4'
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # A throw-away database that exists only for this job.
+      DATABASE_ADMIN_URL: postgres://postgres:ci-only-not-a-secret@127.0.0.1:5432/postgres
+      BAO_BIN: ${{ github.workspace }}/.ci/bao
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: OpenBao binary (checksum verified)
+        run: |
+          mkdir -p .ci && cd .ci
+          f="openbao_${OPENBAO_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$f" "https://github.com/openbao/openbao/releases/download/v${OPENBAO_VERSION}/$f"
+          echo "${OPENBAO_SHA256}  $f" | sha256sum -c -
+          tar xzf "$f" bao && ./bao version
+      - name: Tests and type checks
+        run: npx turbo run test typecheck --force --continue 2>&1 | tee .ci/turbo.log; exit "${PIPESTATUS[0]}"
+      - name: No test was skipped
+        # A skipped suite means PostgreSQL or OpenBao was missing: not evidence for AC-1.06 or WP 0.4.
+        run: |
+          grep -E '# (pass|fail|skipped|todo) [0-9]+' .ci/turbo.log
+          # A skipped test raises the count; a skipped suite only prints a "# SKIP" line.
+          if grep -qE '# (skipped|todo) [1-9]|# SKIP' .ci/turbo.log; then grep -E '# SKIP' .ci/turbo.log; echo "::error::some tests were skipped"; exit 1; fi
+
+  mta-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Package lists
+        run: sudo apt-get update -qq
+      - name: Mail-server end-to-end test
+        # Installs and configures Postfix on this runner (it is thrown away afterwards).
+        run: sudo env "PATH=$PATH" timeout 600 infrastructure/mta/test/e2e.sh
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Build the staging image
+        run: docker build -f prototype/Dockerfile -t flyttmail-prototype:ci .
+      - name: The app starts and answers in the image
+        run: |
+          docker run -d --name app -p 3000:3000 \
+            -e SIGNING_SECRET="$(openssl rand -hex 32)" -e ADMIN_TOKEN="$(openssl rand -hex 32)" \
+            -e PUBLIC_URL=http://127.0.0.1:3000 -e DELIVERY_PROVIDERS=log flyttmail-prototype:ci
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/health && exit 0; sleep 1; done
+          docker logs app; exit 1
