@@ -10,3 +10,5 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   edited: the runner refuses a changed checksum; add a new numbered file instead.
 - `0002_plan_limits.sql` (WP 1.1): fills in the plans' daily email limits, requests per second and domain counts,
   and makes `rate_per_second` required. The values are **proposed** until pricing is decided (`B-01`).
+- `0003_send_api.sql` (WP 1.3): the `idempotency_keys` table (stored responses for 24 hours, forced RLS) and the
+  plans' features (`scheduling` and others on paid plans; **proposed** until `B-01`).

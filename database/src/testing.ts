@@ -75,6 +75,13 @@ export async function createHarness(opts: { appPoolSize?: number } = {}): Promis
       await Promise.all([owner.end(), app.end(), service.end()]);
       const a = new pg.Client({ connectionString: adminUrl });
       await a.connect();
+      // pg-pool's end() resolves before the sockets have closed. Dropping WITH (FORCE) while they close makes the
+      // server terminate them, and a client already out of its pool turns that into an uncaught error. Wait.
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await a.query<{ n: number }>('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1', [dbName]);
+        if (rows[0].n === 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
       await a.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
       for (const name of Object.values(login)) await a.query(`DROP ROLE IF EXISTS ${name}`);
       await a.end();

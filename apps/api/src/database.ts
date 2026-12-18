@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import pg from 'pg';
 import { withTenant } from '@flyttmail/database';
 import type { ApiConfig } from './config.ts';
@@ -18,11 +18,15 @@ export interface Pools {
 export function createPools(config: ApiConfig): Pools {
   // The schema on the search path, and an optional role switch (a login role that is a member of the real one).
   const options = (role?: string) => ['-c search_path=flyttmail,pg_temp', ...(role ? [`-c role=${role}`] : [])].join(' ');
-  return {
-    app: new pg.Pool({ connectionString: config.databaseUrl, options: options(config.databaseAppRole), max: 10 }),
-    service: new pg.Pool({ connectionString: config.serviceDatabaseUrl, options: options(config.databaseServiceRole), max: 2 }),
-    owned: true,
-  };
+  const app = new pg.Pool({ connectionString: config.databaseUrl, options: options(config.databaseAppRole), max: 10 });
+  const service = new pg.Pool({ connectionString: config.serviceDatabaseUrl, options: options(config.databaseServiceRole), max: 2 });
+  // An idle connection can fail (database restart, failover, network). Without a listener, pg turns that into an
+  // uncaught error that ends the process; with one, the pool drops the connection and opens a new one when needed.
+  const logger = new Logger('Database');
+  for (const [name, pool] of [['app', app], ['service', service]] as const) {
+    pool.on('error', (err) => logger.warn(`idle ${name} connection lost: ${err.message}`));
+  }
+  return { app, service, owned: true };
 }
 
 /** Database access. Request code uses `tenant()`; nothing else in a request path touches the service role. */

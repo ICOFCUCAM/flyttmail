@@ -1,7 +1,8 @@
 # FlyttMail — Architecture Specification
 
-> **Status:** v1.0, **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
-> are tracked there.
+> **Status:** v1.1. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
+> are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
+> DD-10); the approved design is unchanged.
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -86,7 +87,7 @@ The plan §3.4 lifecycle, mapped to components and transactions:
 | API authentication | identity-service | `flyttmail.authenticate_api_key(sha256(key))`, the only pre-tenant lookup; returns organization, scopes, domain restriction |
 | Validate tenant and domain | email-api, domain-service | Organization `active`; domain verified; key scope `emails:send`; key domain restriction |
 | Check quotas and abuse policy | tenant-service, security-service | Quota reservation and screening (prototype logic ported); active `policy_actions` for key, domain, stream, tenant |
-| Idempotency check | message-service | `INSERT … ON CONFLICT (organization_id, idempotency_key) DO NOTHING`; on conflict return the original message, or 409 if `request_hash` differs |
+| Idempotency check | message-service | `INSERT … ON CONFLICT (organization_id, idempotency_key) DO NOTHING` into `idempotency_keys` (DD-09), first in the persist transaction; on conflict replay the stored response with `200`, or 409 if `request_hash` differs. Keys last 24 hours |
 | **Persist message → 202** | message-service | One transaction inside `withTenant`: `messages`, `recipients`, `attachments` metadata, `email_events(accepted)`, `outbox` row. Body and attachments are written to object storage *before* the transaction; the 202 is returned only after commit |
 | Queue message | outbox relay | Publishes `outbox` rows to `send.<stream>` (or `scheduled_messages` for future sends); marks them published. At-least-once: workers are idempotent on message id |
 | Render and sign | delivery worker → rendering-service | MIME build, DKIM signature with the key fetched by reference from KMS (never stored in the database) |
@@ -172,6 +173,8 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-06 | Transactional outbox table relayed to BullMQ | Persist-then-acknowledge without dual writes (plan §3.4) |
 | DD-07 | Security events append-only; forwarding recorded in a separate table | Audit integrity before the hash-chained log of WP 4.10 |
 | DD-08 | Secrets and keys stored only as references | Plan §5.1 secret security; database dumps hold no secrets |
+| DD-09 | Idempotency keys in their own table (`idempotency_keys`, migration 0003) holding the request hash and the response, not on `messages` | A batch is one key for many messages, and a key must be reusable after 24 hours; the unique index makes a concurrent duplicate wait for the first and replay it |
+| DD-10 | Content behind a `ContentStore` interface; local disk until object storage exists (`I-03`) | The spec's self-hosted fallback (§8); an S3-compatible store replaces it without touching the send path |
 
 ## 11. Open points
 

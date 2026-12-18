@@ -117,7 +117,7 @@ describe('FlyttMail API (WP 1.1)', { skip }, () => {
     }
     const bad = await api.call('POST', '/v1/api-keys', { token: o.token, raw: '{"name": ' });
     assert.deepEqual([bad.status, bad.body.error.code], [400, 'bad_request']);
-    const big = await api.call('POST', '/v1/api-keys', { token: o.token, raw: JSON.stringify({ name: 'x'.repeat(2 * 1024 * 1024) }) });
+    const big = await api.call('POST', '/v1/api-keys', { token: o.token, raw: JSON.stringify({ name: 'x'.repeat(17 * 1024 * 1024) }) });
     assert.deepEqual([big.status, big.body.error.code], [413, 'payload_too_large']);
     const later = new Date(Date.now() + 86_400_000).toISOString();
     const ok = await api.call('POST', '/v1/api-keys', { token: o.token, body: { name: 'Expiring', expires_at: later } });

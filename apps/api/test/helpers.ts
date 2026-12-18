@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createHarness, adminUrl, type Harness } from '@flyttmail/database/testing';
 import { CONTRACTS, formatErrors, jsonContent, loadContract, type Contract } from '@flyttmail/api-contracts';
@@ -14,6 +17,8 @@ export interface Api {
   app: NestFastifyApplication;
   harness: Harness;
   contract: Contract;
+  /** The local content store's directory (bodies and attachments). */
+  contentDir: string;
   call(method: string, url: string, opts?: { token?: string; body?: unknown; raw?: string; headers?: Record<string, string> }): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   admin(method: string, url: string, body?: unknown): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   /** A new organization on a plan, with its first full-access key. */
@@ -25,6 +30,7 @@ export interface Api {
 
 export async function startApi(): Promise<Api> {
   const harness = await createHarness({ appPoolSize: 5 });
+  const contentDir = await mkdtemp(join(tmpdir(), 'fm-content-'));
   // The same pools as production: login roles that switch to flyttmail_app / flyttmail_service.
   const config: ApiConfig = {
     port: 0,
@@ -35,10 +41,14 @@ export async function startApi(): Promise<Api> {
     databaseServiceRole: 'flyttmail_service',
     adminToken: ADMIN_TOKEN,
     tokenEnvironment: 'test',
-    bodyLimitBytes: 1024 * 1024,
+    // Room for the 10 MB attachment limit (base64 grows it by a third); the 413 test sends more.
+    bodyLimitBytes: 16 * 1024 * 1024,
+    contentDir,
+    blockedLinkDomains: ['blocked.example'],
   };
   const app = await createApp(config).catch(async (err) => {
     await harness.close();
+    await rm(contentDir, { recursive: true, force: true });
     throw err;
   });
   const contract = await loadContract(CONTRACTS.native);
@@ -60,6 +70,7 @@ export async function startApi(): Promise<Api> {
     app,
     harness,
     contract,
+    contentDir,
     call,
     admin,
     async org(plan = 'business', name = 'Acme') {
@@ -78,6 +89,7 @@ export async function startApi(): Promise<Api> {
     async close() {
       await app.close();
       await harness.close();
+      await rm(contentDir, { recursive: true, force: true });
     },
   };
 }

@@ -16,6 +16,10 @@ export interface ApiConfig {
   tokenEnvironment: 'live' | 'test';
   /** Largest request body; sends carry base64 attachments. */
   bodyLimitBytes: number;
+  /** Local content store for message bodies and attachments, until object storage (I-03). */
+  contentDir: string;
+  /** Link domains that make a send fail content screening (and their subdomains). */
+  blockedLinkDomains: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -35,6 +39,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     adminToken: env.ADMIN_TOKEN || undefined,
     tokenEnvironment: production ? 'live' : 'test',
     bodyLimitBytes: Number(env.BODY_LIMIT_BYTES ?? 40 * 1024 * 1024),
+    contentDir: env.CONTENT_DIR || 'data/content',
+    blockedLinkDomains: (env.BLOCKED_LINK_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean),
   };
   if (config.adminToken && config.adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535) throw new Error('PORT must be a port number');

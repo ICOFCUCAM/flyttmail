@@ -69,7 +69,7 @@ paths:
         **Idempotency.** With `Idempotency-Key`, the first request's response is stored for 24 hours. A repeat with
         the same key and the same body returns that response with `200` and `Idempotency-Replayed: true`; nothing
         is sent again. The same key with a different body returns `409` `idempotency_conflict`. The guarantee
-        holds under concurrency: two simultaneous requests with one key create one message (AC-2.02).
+        holds under concurrency: two simultaneous requests with one key create one message (AC-1.08).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:

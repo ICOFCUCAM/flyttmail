@@ -4,8 +4,9 @@ NestJS modular monolith: REST API `/v1`, Resend-compatible `/api/resend/v1`, SMT
 
 - **Work package:** WPs 1.1–1.9, 2.7 ([Implementation Register](/docs/IMPLEMENTATION_REGISTER.md))
 - **Prototype source to port:** `prototype/src/server.ts`, `prototype/src/routes/*`, `prototype/src/smtp-relay.ts`
-- **Status:** WP 1.1 in progress. The first slice is built and tested: accounts, API keys, authentication, rate
-  limits and quotas on NestJS 12 (Fastify) and PostgreSQL. It is not deployed: staging still runs the prototype.
+- **Status:** WPs 1.1 and 1.3 in progress. Built and tested on NestJS 12 (Fastify) and PostgreSQL: accounts, API
+  keys, authentication, rate limits and quotas (WP 1.1), and the send API (WP 1.3). Nothing is delivered yet: the
+  outbox relay and delivery workers are WPs 1.5 and 1.9. Not deployed: staging still runs the prototype.
 
 ## What is built (WP 1.1, first slice)
 
@@ -27,13 +28,43 @@ Tenant isolation is the database's job: every tenant request runs in a transacti
 `flyttmail.organization_id` set (`withTenant`), so row-level security hides other organizations' rows. Another
 organization's key is `404`, never `403`. Key lookup goes through the security-definer function `authenticate_api_key()`, which returns only the key's own organization. Only the operator routes use `flyttmail_service`, because creating an organization is something RLS cannot allow.
 
-## Known limits of this slice
+## The send API (WP 1.3)
+
+| Operation | Behaviour |
+|-----------|-----------|
+| `POST /v1/emails` | Validates the request (every problem at once), checks the sending domain, plan and enforcement, renders a template, screens the content, writes body and attachments to the content store, then commits message, recipients, attachments, `accepted` event, outbox row and quota in one transaction and answers `202`. A sending (`emails:send`) key may call it |
+| `POST /v1/emails/batch` | 1–100 emails, all-or-nothing: any invalid email fails the whole batch with its `index` in the details; quota is reserved for the whole batch |
+| `GET /v1/emails`, `GET /v1/emails/{id}` | Newest first, `limit`/`after`/`before`, filter by `status` and `stream`. One email includes its body (from the content store) and per-recipient state |
+| `PATCH /v1/emails/{id}` | Moves a `scheduled` email to another future time (at most 30 days ahead) |
+| `POST /v1/emails/{id}/cancel` | Cancels an email in `accepted`, `queued` or `scheduled`, before a worker claims it; on the day it was accepted, its quota is given back |
+| `GET /v1/emails/{id}/events` | The email's timeline, oldest first |
+
+| Rule | Detail |
+|------|--------|
+| Idempotency | `Idempotency-Key` (1–256 printable ASCII characters). The same key and body within 24 hours replays the first response with `200` and `Idempotency-Replayed: true`; a different body (or the same key on the other send operation) is `409 idempotency_conflict`. The key is the first row the send transaction writes, so concurrent duplicates wait and replay: one key, one send. Keys are per organization |
+| Sending domain | The `from` domain must be one of the organization's domains and `verified`, else `403` (`domain_not_found`, `domain_not_verified`). A key restricted to a domain sends only from it (`domain_restricted`) |
+| Recipients | `to` is one address or a list; `cc`, `bcc` lists; at most 50 in total. An address given twice is one recipient, delivered once. Addresses are lower-cased |
+| Headers | Custom headers only: those FlyttMail sets (From, To, Subject, Message-ID, DKIM-Signature, Return-Path, Content-Type, …, and its own `X-Flyttmail-*`) are refused, as are line breaks |
+| Attachments | At most 20, 10 MB decoded in total, strict base64, plain file names |
+| Scheduling | `scheduled_at` up to 30 days ahead; a past time means now. Needs the plan feature `scheduling` (paid plans; `403 plan_feature`) |
+| Templates | `template_id` (and optionally `template_version`) with `variables`: `{{ var }}` is HTML-escaped in HTML, `{{{ var }}}` is raw, `{{ var \| "fallback" }}` has a default. A given `subject` overrides the template's |
+| Screening | Executables (by extension or content), macro-enabled Office files and links to `BLOCKED_LINK_DOMAINS` (and their subdomains) are refused with `422` and a reason code, and recorded as security events. Links to bare IP addresses are allowed and recorded |
+| Enforcement | An active `block` in `policy_actions` on the organization, the key, the domain or the stream refuses the send with `403` and the action's reason code. Other actions (quarantine, rate limit) come with WP 4.x |
+
+Delivery is not part of this API: the `outbox` row (topic `send.<stream>`) and `scheduled_messages` are picked up by
+the outbox relay and workers (WPs 1.5, 1.9), which also apply suppressions at send time, as the prototype's worker does.
+
+## Known limits
 
 - **Rate limits are per process.** Two API replicas would each allow the full rate. They move to Redis with the
   queue core (WP 1.9, needs `I-02`).
 - **Plan limits are proposed.** `database/migrations/0002_plan_limits.sql` fills in the daily limits, requests per
   second and domain counts the plans were missing. They wait on pricing (`B-01`).
 - **Not deployed.** Running it on staging needs PostgreSQL hosting (`I-01`/`D-11`, WP 0.2).
+- **Content on local disk, not encrypted at rest.** Bodies and attachments go to `CONTENT_DIR` (files `0600`) until
+  object storage with encryption exists (`I-03`, AC-1.09). Retention purging is WP 2.14.
+- **Domains are created by hand** until the domain module (WP 1.2, blocked on DNS `N-01`, `N-02`).
+- **No delivery yet** (see above).
 
 ## Run
 
@@ -55,6 +86,8 @@ DATABASE_URL=postgres://flyttmail_app_login@db/flyttmail DATABASE_SERVICE_URL=po
 | `PORT`, `HOST` | no | Default `3000`, `0.0.0.0` |
 | `BODY_LIMIT_BYTES` | no | Largest request body; default 40 MB |
 | `NODE_ENV` | no | `production` issues `fm_live_` keys; anything else `fm_test_` |
+| `CONTENT_DIR` | no | Where bodies and attachments are written; default `data/content`. Must be private to the API |
+| `BLOCKED_LINK_DOMAINS` | no | Comma-separated domains whose links fail screening |
 
 Secrets come from the environment only; in production from OpenBao (WP 0.4). Never commit them.
 
@@ -69,7 +102,15 @@ The tests need a PostgreSQL 16 superuser URL. Each run creates a throwaway datab
 suite is skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-12 tests: health and errors, authentication, operator provisioning, the API key lifecycle, validation, tenant
-isolation, paging, account limits, rate limits, organization status, expired and suspended keys, and quotas under
-130 concurrent reservations. Mutation checks: running tenant requests with the `BYPASSRLS` role, removing the quota
-lock, ignoring the rate limit, and skipping the scope check each make tests fail.
+24 tests in two suites.
+
+- `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
+  validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
+  and quotas under 130 concurrent reservations. Mutation checks: running tenant requests with the `BYPASSRLS` role,
+  removing the quota lock, ignoring the rate limit, and skipping the scope check each make tests fail.
+- `emails.test.ts` (WP 1.3, 12 tests): a send end to end, validation, domains and restricted keys, idempotency
+  (replay, conflict, expiry, 20 concurrent requests), batches and their quota, scheduling, content screening,
+  templates, listing, tenant isolation and enforcement blocks. Mutation checks, each caught: no idempotency row in
+  the transaction, no request-hash comparison, no domain restriction, unverified domains allowed, a batch reserving
+  one email, no scheduling feature check, canceling in any state, replayed content left behind, no executable-content
+  check, header line breaks allowed, no HTML escaping in templates.
