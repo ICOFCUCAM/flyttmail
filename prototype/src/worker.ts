@@ -69,6 +69,13 @@ function buildMail(config: Config, email: EmailRow, domain: DomainRow | undefine
     });
   }
   const fromDomain = email.from_addr.slice(email.from_addr.lastIndexOf('@') + 1).replace(/>$/, '');
+  // The customer's signature first (DMARC aligns with it), then FlyttMail's own (feedback loops).
+  const dkimKeys = [
+    ...(domain ? [{ domainName: domain.name, keySelector: domain.dkim_selector, privateKey: domain.dkim_private_key }] : []),
+    ...(config.platformDkim && config.platformDkim.domain !== domain?.name
+      ? [{ domainName: config.platformDkim.domain, keySelector: config.platformDkim.selector, privateKey: config.platformDkim.privateKey }]
+      : []),
+  ];
   return {
     from: email.from_addr,
     to: addr(email.to_json),
@@ -90,7 +97,7 @@ function buildMail(config: Config, email: EmailRow, domain: DomainRow | undefine
       content: Buffer.from(a.content, 'base64'),
       contentType: a.content_type,
     })),
-    dkim: domain ? { domainName: domain.name, keySelector: domain.dkim_selector, privateKey: domain.dkim_private_key, headerFieldNames: DKIM_SIGNED_HEADERS } : undefined,
+    dkim: dkimKeys.length > 0 ? { keys: dkimKeys, headerFieldNames: DKIM_SIGNED_HEADERS } : undefined,
   };
 }
 

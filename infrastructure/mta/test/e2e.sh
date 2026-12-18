@@ -3,7 +3,7 @@
 # needed). It provisions Postfix with MTA_TEST_MODE=1, runs the FlyttMail prototype against it,
 # and a fake recipient server (sink.ts) on 127.0.0.1:2526 that *.inbox.test mail is routed to.
 #
-#   sudo infrastructure/mta/test/e2e.sh            # optional: MAILAUTH_PATH=<node_modules/mailauth> for DKIM checks
+#   sudo infrastructure/mta/test/e2e.sh            # after npm install (DKIM is checked with the prototype's mailauth)
 #
 # Changes this machine's Postfix configuration: run it in a throw-away container or VM only.
 set -uo pipefail
@@ -43,7 +43,7 @@ user="flyttmail@mta.flyttmail.test"
 pw="$(cat /etc/flyttmail/submission-password)"
 
 # --- 2. Sink and API -----------------------------------------------------------------
-SINK_DIR="$work/sink" DKIM_TXT_FILE="$work/dkim.txt" MAILAUTH_PATH="${MAILAUTH_PATH:-}" \
+SINK_DIR="$work/sink" DKIM_TXT_FILE="$work/dkim.txt" \
   node --disable-warning=ExperimentalWarning "$here/sink.ts" > "$work/sink.log" 2>&1 &
 sink_pid=$!
 
@@ -52,6 +52,9 @@ export DATABASE_PATH="$work/api.db" OUTBOX_DIR="$work/outbox" PORT=$api_port HOS
 export SIGNING_SECRET="$(openssl rand -hex 32)" ADMIN_TOKEN="$(openssl rand -hex 32)" ALLOW_UNVERIFIED_DOMAINS=true
 export DELIVERY_PROVIDERS=smtp SMTP_HOST=127.0.0.1 SMTP_PORT=587 SMTP_USER="$user" SMTP_PASS="$pw"
 export SMTP_REQUIRE_TLS=true SMTP_CA_FILE=/etc/flyttmail/tls/cert.pem SMTP_DSN=true HELO_HOSTNAME=api.flyttmail.test WORKER_INTERVAL_MS=300
+# FlyttMail's own DKIM key (second signature), generated as an operator would.
+node --disable-warning=ExperimentalWarning src/cli.ts dkim-keygen mail.flyttmail.test fm1 "$work/platform-dkim.pem" | sed -n 's/^Publish:  \([^ ]*\)  TXT  "\(.*\)"$/\1 \2/p' > "$work/platform-dkim.txt"
+export PLATFORM_DKIM_DOMAIN=mail.flyttmail.test PLATFORM_DKIM_SELECTOR=fm1 PLATFORM_DKIM_PRIVATE_KEY_FILE="$work/platform-dkim.pem"
 key="$(node --disable-warning=ExperimentalWarning src/cli.ts create-account "E2E AB" business | sed -n 's/^API key (shown once): //p')"
 node --disable-warning=ExperimentalWarning src/index.ts > "$work/api.log" 2>&1 &
 api_pid=$!
@@ -67,6 +70,7 @@ call() { curl -s -H "authorization: Bearer $key" -H 'content-type: application/j
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=new Function("o","return "+process.argv[1])(JSON.parse(s));console.log(typeof v==="string"?v:JSON.stringify(v))})' "$1"; }
 call -X POST "$api/v1/domains" -d '{"name":"acme.test"}' > "$work/domain.json"
 json 'o.records.filter(r=>r.purpose==="dkim").map(r=>r.name+" "+r.value)[0]' < "$work/domain.json" > "$work/dkim.txt"
+cat "$work/platform-dkim.txt" >> "$work/dkim.txt"
 
 # --- 3. Delivery through Postfix -------------------------------------------------------
 id_ok="$(call -X POST "$api/v1/emails" -d '{"from":"Acme <hello@acme.test>","to":"ok@inbox.test","subject":"e2e ok","text":"hello"}' | json o.id)"
@@ -84,11 +88,7 @@ check "MTA → recipient used STARTTLS" sh -c "echo '$meta' | grep -q '\"tls\":t
 eml="$(grep -l "^Subject: e2e ok" "$work"/sink/msg-*.eml | head -n1)"
 check "API server address removed from Received headers" sh -c "! grep -qi 'ESMTPSA' '$eml'"
 dkim="$(echo "$meta" | json o.dkim)"
-case "$dkim" in
-  pass*) ok "DKIM signature survives the MTA: $dkim" ;;
-  "not checked"*) echo "skip - DKIM not checked (set MAILAUTH_PATH)" ;;
-  *) bad "DKIM: $dkim" ;;
-esac
+if [ "$dkim" = "pass (d=acme.test), pass (d=mail.flyttmail.test)" ]; then ok "both DKIM signatures survive the MTA: $dkim"; else bad "DKIM: $dkim"; fi
 
 # --- 4. What the MTA must refuse ----------------------------------------------------------
 sw() { swaks --server 127.0.0.1 --helo e2e.test --timeout 10 --suppress-data "$@" </dev/null 2>&1; }

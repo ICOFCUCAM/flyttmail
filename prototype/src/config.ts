@@ -1,4 +1,5 @@
 // Runtime configuration, read from environment variables.
+import { loadPlatformDkim, type PlatformDkim } from './services/platform-dkim.ts';
 
 /** Delivery providers. 'ses' = Amazon SES, 'smtp' = any SMTP relay, 'mx' = own direct-to-MX delivery, 'log' = write .eml files (dev). */
 export type ProviderName = 'ses' | 'smtp' | 'mx' | 'log';
@@ -126,6 +127,8 @@ export interface Config {
   /** Development only: let accounts send from domains that are not DNS-verified. */
   allowUnverifiedDomains: boolean;
   warmup: WarmupSettings;
+  /** FlyttMail's own DKIM key, signed after the customer's on every message (services/platform-dkim.ts). */
+  platformDkim?: PlatformDkim;
 }
 
 function bool(v: string | undefined, fallback: boolean): boolean {
@@ -184,6 +187,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       minSample: 50,
       minUsedShare: 0.5,
     },
+    platformDkim: loadPlatformDkim(env),
     ...overrides,
   };
   if (config.providers.length === 0) throw new Error('DELIVERY_PROVIDERS must name at least one provider');

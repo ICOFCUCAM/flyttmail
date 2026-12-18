@@ -22,7 +22,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 |----------|------:|------:|
 | D — Decisions | 23 | 5 |
 | A — Accounts and access | 10 | 0 |
-| S — Secrets and credentials | 9 | 0 |
+| S — Secrets and credentials | 11 | 0 |
 | I — Infrastructure | 10 | 0 |
 | N — DNS and domains | 6 | 0 |
 | C — Ecosystem integration contracts | 11 | 0 |
@@ -89,6 +89,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | S-07 | Billing provider API keys | Paid plans | Phase 3 | PO | Open | See `B-02` |
 | S-09 | Encryption keys for data at rest: database/backup encryption and envelope encryption of DKIM private keys and webhook signing secrets, in KMS or the secret store (`D-06`), with a rotation schedule | Security baseline (WP 1.7); Blueprint B §7.1 data and secret security | Phase 1 | PO + Claude | Open | The prototype stores DKIM keys and webhook secrets in plain text |
 | S-08 | Encryption key (KMS or a key in the secret store) for customers' own provider/SMTP credentials | Customer-managed delivery mode (WP 4.8): those credentials must be encrypted at rest | Phase 4 | PO + Claude | Open | |
+| S-10 | FlyttMail's own DKIM private key (`PLATFORM_DKIM_*`), RSA 2048, for the second signature on every message | Yahoo Complaint Feedback Loop and Gmail Postmaster Tools register one FlyttMail domain instead of each customer's (WP 1.5) | Phase 1 | Claude + PO | Open | Generate with `npm run dkim-keygen -- <domain> <selector> <file>`, store at `openbao:flyttmail/<env>/dkim/platform`, give it to the app as `PLATFORM_DKIM_PRIVATE_KEY_FILE` (or DEPLOYPRO's encrypted env); publish the printed TXT record (needs `N-01`) |
+| S-11 | MTA secrets: the submission password (`SMTP_PASS`, made on the MTA host in `/etc/flyttmail/submission-password`) and the MTA feedback URL (`/etc/flyttmail/feedback-url`, from `GET /admin/feedback-url`) | Own delivery (WP 1.5) | Phase 1 | Claude | Open | Store at `openbao:flyttmail/<env>/mta/submission`; never in the repository (MTA README steps 3, 5, 6) |
 
 ## I — Infrastructure
 

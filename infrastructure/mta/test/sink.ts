@@ -1,29 +1,29 @@
 // Stand-in for a recipient's mail server in test/e2e.sh. Accepts mail for any address except
-// gone@inbox.test (550 5.1.1), writes each message to $SINK_DIR, and checks its DKIM signature
-// with mailauth when MAILAUTH_PATH points at it (the DKIM key comes from $DKIM_TXT_FILE:
-// "<name> <TXT value>", as the FlyttMail API lists it for the domain).
+// gone@inbox.test (550 5.1.1), writes each message to $SINK_DIR, and checks every DKIM signature
+// with mailauth (a prototype dev dependency) against the TXT records in $DKIM_TXT_FILE, one
+// "<name> <value>" per line: the customer domain's and FlyttMail's own, as the API lists them.
 import { SMTPServer } from 'smtp-server';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dkimVerify } from 'mailauth/lib/dkim/verify.js';
 
 const dir = process.env.SINK_DIR ?? '/tmp/fm-sink';
 mkdirSync(dir, { recursive: true });
 let n = 0;
 
 async function dkim(raw: Buffer): Promise<string> {
-  if (!process.env.MAILAUTH_PATH || !process.env.DKIM_TXT_FILE) return 'not checked (mailauth not installed)';
-  const [name, ...rest] = readFileSync(process.env.DKIM_TXT_FILE, 'utf8').trim().split(' ');
-  const txt = rest.join(' ');
-  const { dkimVerify } = await import(pathToFileURL(join(process.env.MAILAUTH_PATH, 'lib/dkim/verify.js')).href).catch(async () =>
-    import(pathToFileURL(join(process.env.MAILAUTH_PATH!, 'lib/mailauth.js')).href).then((m) => ({ dkimVerify: m.dkimVerify ?? m.default?.dkimVerify })),
-  );
+  const txt = new Map<string, string>();
+  for (const line of readFileSync(process.env.DKIM_TXT_FILE ?? '/dev/null', 'utf8').split('\n')) {
+    const i = line.indexOf(' ');
+    if (i > 0) txt.set(line.slice(0, i), line.slice(i + 1).trim());
+  }
   const resolver = async (q: string, type: string) => {
-    if (type === 'TXT' && q === name) return [[txt]];
+    const v = txt.get(q);
+    if (type === 'TXT' && v) return [[v]];
     throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
   };
   const res = await dkimVerify(raw, { resolver });
-  return res.results.map((r: { status: { result: string }; signingDomain: string }) => `${r.status.result} (d=${r.signingDomain})`).join(', ') || 'none';
+  return res.results.map((r) => `${r.status.result} (d=${r.signingDomain})`).join(', ') || 'none';
 }
 
 const server = new SMTPServer({

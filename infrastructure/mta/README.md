@@ -54,6 +54,7 @@ Other protections:
    - `A` `mta1.<domain>` → the server's IPv4.
    - **PTR** (reverse DNS) of that IPv4 → `mta1.<domain>`. It must match exactly.
    - `TXT` `_spf.<domain>` → `v=spf1 ip4:<IPv4> -all`. Customer domains include it through `SPF_INCLUDE=include:_spf.<domain>`. Add one `ip4:` per MTA host.
+   - `TXT` `<selector>._domainkey.<domain>` for FlyttMail's own DKIM key (second signature on every message). Create the key on a trusted machine with `npm run dkim-keygen -- <domain> fm1 platform-dkim.pem`. It writes the private key to that file (mode 0600) and prints only this record. Store the key in OpenBao (`openbao:flyttmail/<env>/dkim/platform`), then delete the file. `GET /admin/platform-dkim` shows the record the running app expects.
    - DMARC for FlyttMail's own domain: `_dmarc.<domain>` → `v=DMARC1; p=none; rua=mailto:<reports address>`. Tighten it after warm-up.
 3. **Provision**: copy this directory to the host, then:
    ```bash
@@ -85,6 +86,8 @@ Other protections:
    | `SMTP_PASS` | Contents of `/etc/flyttmail/submission-password` |
    | `SMTP_REQUIRE_TLS` | `true` |
    | `SMTP_DSN` | `true`: delivered, delayed and bounced come back through step 5 |
+   | `PLATFORM_DKIM_DOMAIN` / `PLATFORM_DKIM_SELECTOR` | `<domain>` / `fm1`: FlyttMail's own DKIM signature, added after the customer's |
+   | `PLATFORM_DKIM_PRIVATE_KEY_FILE` | Path to the key from OpenBao. `PLATFORM_DKIM_PRIVATE_KEY` (the PEM text) works too. |
    | `WARMUP_PROVIDERS` | `smtp`: the IP warm-up limit (next section). Production refuses to start without it. |
    | `SPF_INCLUDE` | `include:_spf.<domain>` |
    | `BOUNCE_MX_HOST` | `mta1.<domain>`. Customer `bounces.<their domain>` MX records point here; the API already lists this record for each domain. |
@@ -99,7 +102,8 @@ Other protections:
      - `tx:<account id>:flyttmail` for transactional mail;
      - `<broadcast id>:<account id>:flyttmail` for broadcasts.
    - **Microsoft SNDS and JMRP** (by IP). JMRP reports are redacted. Complaints are still attributed when the email had one recipient. With several recipients, they count toward the account's complaint rate, but nobody is suppressed.
-   - **Yahoo Complaint Feedback Loop** (by DKIM domain). It covers only the domains you register; see "Not built yet".
+   - **Yahoo Complaint Feedback Loop** (by DKIM domain). Register FlyttMail's own `PLATFORM_DKIM_DOMAIN`. Every message carries that second signature, so one registration covers all customers.
+   - Google Postmaster Tools: also verify `PLATFORM_DKIM_DOMAIN`. Its `Feedback-ID` view then covers all customers' mail.
    - **A blocklist monitor** for the IP.
 
 ## IP warm-up
@@ -167,14 +171,14 @@ Not covered yet:
 - the FlyttMail prototype submitting through port 587;
 - `test/sink.ts` standing in for the recipient's mail server.
 
-Set `MAILAUTH_PATH` to a `node_modules/mailauth` directory to verify DKIM as well.
+DKIM is verified with `mailauth`, a dev dependency of the prototype, so run `npm install` first.
 
 Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-18), with the warm-up limit switched on: **24/24**. That covers:
 - delivered and bounced both reach the API through the pipe, and the bounced address is suppressed;
 - the envelope sender is the VERP return path;
 - STARTTLS to the recipient server;
 - the `Received:` header is removed;
-- **DKIM passes** after Postfix, with `Feedback-ID` among the signed headers;
+- **both DKIM signatures pass** after Postfix (the customer's, and FlyttMail's own from a key made with `dkim-keygen`), with `Feedback-ID` among the signed headers;
 - a complaint report sent to `fbl@` is suppressed for complaint and is not forwarded; a mail to `fbl@` that is not a report reaches the ops mailbox;
 - every refusal in the table above, including a client outside `APP_SOURCE_IPS`;
 - the queue is empty afterwards.
@@ -189,7 +193,6 @@ The prototype's unit tests cover the DSN and complaint (ARF) parsers and the fee
 ## Not built yet
 
 - **TLS to receivers is opportunistic.** Postfix encrypts whenever the receiver offers it, but MTA-STS and DANE are not yet enforced.
-- **Yahoo's feedback loop covers only registered DKIM domains.** Messages are signed only with the customer's domain, so Yahoo complaints reach FlyttMail only for customer domains registered there. The fix is a second DKIM signature with FlyttMail's own domain on every message, then registering that one domain.
 - **Complaints don't change the email's status.** The SES path behaves the same; the `email.complained` event and the suppression are the record.
 - **One host.** A second host in another Hetzner location, and the API spreading mail across hosts, come with Stage 5 dedicated IPs.
 - **IPv4 only.** IPv6 stays off until the IPv6 address has reverse DNS too.

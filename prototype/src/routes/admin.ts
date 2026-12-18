@@ -8,6 +8,7 @@ import { usageFor } from '../services/emails.ts';
 import { securityEvent } from '../services/security.ts';
 import { sign } from '../services/tracking.ts';
 import { warmupStatus } from '../services/warmup.ts';
+import { platformDkimRecord } from '../services/platform-dkim.ts';
 
 export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
   const requireAdmin = (req: FastifyRequest) => {
@@ -71,6 +72,13 @@ export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
       ? db.prepare('SELECT * FROM security_events WHERE account_id = ? ORDER BY created_at DESC LIMIT 500').all(q.account_id)
       : db.prepare('SELECT * FROM security_events ORDER BY created_at DESC LIMIT 500').all()) as { severity: string; details_json: string }[];
     return { data: rows.filter((r) => !q.severity || r.severity === q.severity).map((r) => ({ ...r, details: parseJson(r.details_json, {}) })) };
+  });
+
+  // FlyttMail's own DKIM key: the DNS record to publish (public key only).
+  app.get('/admin/platform-dkim', async (req) => {
+    requireAdmin(req);
+    const p = config.platformDkim;
+    return p ? { enabled: true, domain: p.domain, selector: p.selector, dns: platformDkimRecord(p) } : { enabled: false };
   });
 
   // IP warm-up: today's limit and use, and the last 30 days with the reason for each limit.

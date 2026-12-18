@@ -12,7 +12,8 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch src/index.ts",
     "create-account": "node --disable-warning=ExperimentalWarning src/cli.ts create-account",
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dkim-keygen": "node --disable-warning=ExperimentalWarning src/cli.ts dkim-keygen"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -26,6 +27,7 @@
     "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
     "@types/smtp-server": "^3.5.13",
+    "mailauth": "^8.2.1",
     "typescript": "^7.1.2"
   }
 }
