@@ -20,7 +20,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 22 | 5 |
+| D — Decisions | 22 | 6 |
 | A — Accounts and access | 10 | 0 |
 | S — Secrets and credentials | 9 | 0 |
 | I — Infrastructure | 10 | 0 |
@@ -39,8 +39,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-02 | Repository for production code | CI, deploys, code sharing | Phase 0 | PO | Ready | 2026-12-18: the existing `ICOFCUCAM/flyttmail`, made private (`A-10`) and restructured to the Blueprint B §15 layout; prototype moved to `prototype/` (replaces the earlier new-repository choice) |
 | D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **FlyttMail** (replaces NkongMail). Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
-| D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
-| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Ready | 2026-12-18: **AWS KMS** (envelope encryption) + **AWS Secrets Manager**, EU region (`D-05`), for the managed cloud; pluggable provider so self-hosted installs use OpenBao or an encrypted local store. Secrets are referenced as e.g. `aws-sm:flyttmail/prod/ses-smtp` |
+| D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Ready | 2026-12-18: **`eu-north-1` (Stockholm)** for SES sending, PostgreSQL, Redis, object storage, logs, AWS KMS and Secrets Manager in the managed cloud. **Residency: EU/EEA only**: customer mail content, recipient data, logs, backups and the disaster-recovery copy stay in EU/EEA regions; any sub-processor outside the EU/EEA needs PO approval (feeds the DPA, `L-03`). The DR region is to be chosen within the EU/EEA (WP 5.x) |
+| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Ready | 2026-12-18: **AWS KMS** (envelope encryption) + **AWS Secrets Manager** in `eu-north-1` (`D-05`), for the managed cloud; pluggable provider so self-hosted installs use OpenBao or an encrypted local store. Secrets are referenced as e.g. `aws-sm:flyttmail/prod/ses-smtp` |
 | D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events. Blueprint B §8.3: configurable retention, especially for self-hosted enterprise; never keep raw content indefinitely (WP 2.14) |
 | D-08 | Launch order: which group applications move to EIP first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Blueprint B: **annual licence**; tiers Starter $499, Professional $1,499, Business $3,499 per year, Enterprise Private custom (plan §9.2); entitlements per tier still to define |

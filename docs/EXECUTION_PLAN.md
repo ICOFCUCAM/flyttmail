@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.9 (2026-12-18).
+> **Status:** Living document, v2.0 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1807,8 +1807,11 @@ Tracked as `D-*` rows in the register.
 
 - **`D-10` Resend compatibility scope:** the official **Node.js SDK, major version 6** (`resend` 6.48.0 current on
   npm on 2026-12-18) is certified for the Stage 2 launch; then Python, then PHP and the others, one per release.
-- **`D-06` Secret store:** **AWS KMS + AWS Secrets Manager** (EU region, `D-05`) for the managed cloud, behind a
+- **`D-06` Secret store:** **AWS KMS + AWS Secrets Manager** (`eu-north-1`, `D-05`) for the managed cloud, behind a
   pluggable provider; self-hosted installs use OpenBao or an encrypted local store.
+- **`D-05` Region and residency:** **`eu-north-1` (Stockholm)** for SES, PostgreSQL, Redis, object storage, logs, KMS
+  and Secrets Manager. **EU/EEA only:** mail content, recipient data, logs, backups and the disaster-recovery copy
+  stay in EU/EEA regions; a sub-processor outside the EU/EEA needs PO approval (input to the DPA, `L-03`).
 
 **Still open, most blocking first:**
 
@@ -1822,10 +1825,9 @@ Tracked as `D-*` rows in the register.
    managed-cloud database run on BAUTA-operated infrastructure or separately?
 5. **`D-19` Security policy engine:** which enforcement actions run automatically and which need human approval;
    behaviour while OPALAVA is unavailable.
-6. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
-7. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
+6. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
    custom); the entitlements per tier are still undefined.
-8. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
+7. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
    (inactive).
 
 ## 13. Pending input from the product owner
@@ -1845,6 +1847,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v2.0: `D-05` decided: `eu-north-1` (Stockholm) for every managed-cloud data service, with EU/EEA-only residency including backups and DR; sub-processors outside the EU/EEA need PO approval. WP 0.4 now waits only on `A-01`. |
 | 2026-12-18 | v1.9: API contracts v1.0 and contract decisions CD-01–CD-08 approved by the product owner; WP 0.9 Done. |
 | 2026-12-18 | v1.8: WP 0.9 drafted. API contracts v1.0 (draft) in `packages/api-contracts/`: native `/v1` (35 operations, the 13 message states of §3.4, `202 accepted`) and `/api/resend/v1` (29 operations covering every §3.6 Layer A capability). Both surfaces sign webhooks with Standard Webhooks, the scheme the Resend SDK verifies. The documents hold webhook payloads and error shapes; contract decisions CD-01–CD-08 await PO approval. The 487 generated contract tests pass, including the official Resend Node.js SDK 6.48.0 run unchanged against a contract-generated mock. They do not replace the reference run against Resend in WP 2.7 (`A-09`). The package README lists the prototype's differences from the contract, found by reading the code. |
 | 2026-12-18 | v1.7: `D-10` decided (Resend Node.js SDK 6.x first, then Python, then the others); `D-06` decided (AWS KMS + Secrets Manager behind a pluggable provider; OpenBao or encrypted local store for self-hosted). WP 0.4 now also depends on `A-01` and `D-05`. |
