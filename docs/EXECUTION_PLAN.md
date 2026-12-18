@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.3 (2026-12-18).
+> **Status:** Living document, v1.4 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -829,7 +829,10 @@ Every table the source names, checked against the prototype's SQLite schema (`sr
 | Inbound | inbound_messages, inbound_attachments, routes | ⬜ none (only SES feedback) | WP 5.3 |
 
 The production schema (WP 0.10) uses the source's table names. The prototype's `account_id` becomes
-`organization_id`.
+`organization_id`. **Implemented:** [`database/migrations/0001_initial_schema.sql`](../database/migrations/0001_initial_schema.sql);
+design notes in [`architecture/ARCHITECTURE.md`](./architecture/ARCHITECTURE.md) §5. It adds five supporting tables
+not named in the source: `projects` (`D-22`), `list_contacts`, `workflow_run_steps` (per-step history), `outbox`
+(§3.4) and `security_event_forwards`.
 
 #### 3.8.2 Tenant isolation
 
@@ -1834,6 +1837,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.4: WP 0.10 Done: PostgreSQL schema for all 15 §3.8 areas with forced RLS, composite tenant foreign keys, four database roles, migration runner and a 13-test isolation suite (pooled connections, service role, fail-closed, idempotency race) passing on PostgreSQL 16. WP 0.8: architecture specification v0.1 written for review. |
 | 2026-12-18 | v1.3: repository restructured to the §3.9 layout: prototype moved to `prototype/` (18/18 tests pass there), placeholder READMEs for every folder, npm workspaces + Turborepo, local `docker-compose.yml`. WP 0.1 Done; WP 0.7 in progress (making the repository private is pending, `A-10`). |
 | 2026-12-18 | v1.2: brand changed to **FlyttMail** (replaces NkongMail); `D-02` changed to use the existing `ICOFCUCAM/flyttmail` as the product repository, made private and restructured (replaces the new-repository choice). Found that the repository is public; `A-10` is now "make it private". |
 | 2026-12-18 | v1.1: product-owner decisions recorded. `D-03` brand **NkongMail** (pending `L-06`, `B-07`); `D-01` ADR-005 baseline frozen; `D-02` new private repository (proposed `ICOFCUCAM/nkongmail`); `D-18` self-hosted edition before own SMTP. §12 rewritten into decided and open lists. |

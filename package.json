@@ -8,7 +8,9 @@
     "node": ">=22.18"
   },
   "workspaces": [
-    "prototype"
+    "prototype",
+    "database",
+    "tests"
   ],
   "scripts": {
     "test": "turbo run test",

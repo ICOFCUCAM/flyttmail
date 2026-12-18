@@ -1,0 +1,23 @@
+{
+  "name": "@flyttmail/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FlyttMail PostgreSQL schema, migration runner and tenant-context helper (WP 0.10).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "migrate": "node --disable-warning=ExperimentalWarning src/migrate-cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}
