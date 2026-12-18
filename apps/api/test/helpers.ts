@@ -28,7 +28,7 @@ export interface Api {
   close(): Promise<void>;
 }
 
-export async function startApi(): Promise<Api> {
+export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api> {
   const harness = await createHarness({ appPoolSize: 5 });
   const contentDir = await mkdtemp(join(tmpdir(), 'fm-content-'));
   // The same pools as production: login roles that switch to flyttmail_app / flyttmail_service.
@@ -45,6 +45,7 @@ export async function startApi(): Promise<Api> {
     bodyLimitBytes: 16 * 1024 * 1024,
     contentDir,
     blockedLinkDomains: ['blocked.example'],
+    ...overrides,
   };
   const app = await createApp(config).catch(async (err) => {
     await harness.close();

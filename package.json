@@ -16,6 +16,7 @@
     "packages/shared-security",
     "packages/content-store",
     "packages/queues",
+    "packages/warmup",
     "services/scheduler",
     "services/delivery-worker"
   ],

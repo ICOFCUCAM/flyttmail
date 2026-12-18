@@ -93,6 +93,15 @@ export class AdminController {
       if (b.plan !== undefined && (await c.query('SELECT 1 FROM flyttmail.plans WHERE id = $1 AND active', [b.plan])).rowCount === 0) {
         throw validationFailed([{ field: 'plan', message: 'no such plan' }]);
       }
+      // A plan without dedicated IPs while the organization still owns a pool: release the pool first.
+      if (b.plan !== undefined && b.plan !== before.plan_id) {
+        const keeps = (await c.query("SELECT coalesce((features->>'dedicated_ip')::boolean, false) AS d FROM flyttmail.plans WHERE id = $1", [b.plan])).rows[0].d;
+        const owns = (await c.query('SELECT 1 FROM flyttmail.dedicated_ip_pools WHERE organization_id = $1', [id])).rowCount;
+        if (!keeps && owns) {
+          const message = `Plan ${b.plan} has no dedicated IPs: release this organization's IP pools first (DELETE /admin/ip-pools/:pool)`;
+          throw new ApiError(409, 'invalid_state', message, [{ reason_code: 'dedicated_ip_assigned', message }]);
+        }
+      }
       const status = (b.status as string | undefined) ?? before.status;
       const reason = status === 'active' ? null : ((b.reason as string | undefined) ?? before.suspended_reason ?? 'manual');
       const after = (

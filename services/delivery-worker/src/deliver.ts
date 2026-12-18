@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { ContentStore } from '@flyttmail/content-store';
 import type { SendJob } from '@flyttmail/queues';
+import { classifyDomains, countByGroup, domainOf, nextDayStart, reserve, settle, type MailboxGroup, type MxResolver, type Reservation, type WarmupSettings } from '@flyttmail/warmup';
 import { buildMessage, returnPath, type ContentDoc, type DkimKey } from './message.ts';
 import type { AttemptResult, Transport } from './transports.ts';
 
@@ -25,9 +26,15 @@ export interface DeliveryDeps {
   backoffSeconds?: number[];
   /** For tests: the source of jitter. */
   random?: () => number;
+  /**
+   * IP warm-up (packages/warmup): the transports in `settings.transports` send from FlyttMail's own IPs and share
+   * daily limits per IP pool and mailbox provider. Mail that does not fit skips them (to a fallback relay, if the
+   * chain has one) or waits for the next UTC day. Off when absent or when `settings.transports` is empty.
+   */
+  warmup?: { settings: WarmupSettings; resolver?: MxResolver; now?: () => Date; holdJitterMs?: () => number };
 }
 
-export type Outcome = 'missing' | 'not_claimable' | 'held' | 'sent' | 'bounced' | 'failed' | 'suppressed' | 'deferred' | 'delivery_uncertain';
+export type Outcome = 'missing' | 'not_claimable' | 'held' | 'warmup_hold' | 'sent' | 'bounced' | 'failed' | 'suppressed' | 'deferred' | 'delivery_uncertain';
 
 const CLAIMABLE = ['accepted', 'queued', 'deferred'];
 
@@ -122,12 +129,35 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
   if (prepared.kind === 'done') return prepared.outcome;
 
   const { raw, envelope, attempt, recipients } = prepared;
+
+  // IP warm-up: reserve room for these recipients in an own-IP pool before anything is sent.
+  const w = deps.warmup?.settings;
+  const capped = new Set(w?.transports ?? []);
+  let chain = deps.transports;
+  let reservation: Reservation | undefined;
+  let groupOf = new Map<string, MailboxGroup>();
+  if (w && chain.some((t) => capped.has(t.name))) {
+    try {
+      groupOf = await classifyDomains(deps.pool, recipients.map((r) => domainOf(r.email)), deps.warmup!.resolver);
+      const broadcast = claimed.stream === 'marketing' || claimed.campaignId !== null;
+      reservation = await reserve(deps.pool, w, countByGroup(recipients.map((r) => r.email), groupOf), broadcast, deps.warmup!.now?.() ?? new Date(), org);
+    } catch (err) {
+      await deps.pool.query("UPDATE flyttmail.messages SET message_status = $3, updated_at = now() WHERE id = $1 AND organization_id = $2 AND message_status = 'sending'", [id, org, claimed.previous]);
+      throw err;
+    }
+    if (!reservation) chain = chain.filter((t) => !capped.has(t.name));
+    if (chain.length === 0) return holdForWarmup(deps, job, attempt, recipients);
+  }
+  // The own MTA sends from the pool's IP (infrastructure/mta IP_POOLS) and removes the header. It is prepended
+  // unsigned, so the DKIM signatures stay valid, and only the own-IP transport ever sees it.
+  const poolHeader = reservation && w!.ipPools.length > 0 ? Buffer.from(`X-Flyttmail-Pool: ${reservation.pool}\r\n`) : null;
+
   const tried: { transport: string; result: AttemptResult }[] = [];
   let answer: { transport: string; result: AttemptResult } | undefined;
-  for (const t of deps.transports) {
+  for (const t of chain) {
     let result: AttemptResult;
     try {
-      result = await t.send(raw, envelope);
+      result = await t.send(poolHeader && capped.has(t.name) ? Buffer.concat([poolHeader, raw]) : raw, envelope);
     } catch (err) {
       // A transport that throws instead of answering has not been handed anything we know of.
       result = { outcome: 'unavailable', stage: 'connect', response: `unexpected error: ${(err as Error).message}`, code: null };
@@ -142,7 +172,8 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
   // The transport has spoken; from here a failure to record leaves the message `sending`, and the scheduler's sweep
   // makes it delivery_uncertain. It is never sent again blindly.
   return transaction(deps.pool, async (c) => {
-    const chain = deps.transports.map((t) => t.name);
+    const names = chain.map((t) => t.name);
+    const viaPool = (transport: string) => (reservation && capped.has(transport) ? reservation.pool : undefined);
     for (const [i, t] of tried.entries()) {
       const r = t.result;
       const outcome =
@@ -155,8 +186,21 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
       await c.query(
         `INSERT INTO flyttmail.delivery_attempts (organization_id, message_id, attempt_number, smtp_stage, outcome, response_code, response_text, routing_decision, finished_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())`,
-        [org, id, attempt, r.stage, outcome, r.code, r.response.slice(0, 2000), { transport: t.transport, chain, position: i }],
+        [org, id, attempt, r.stage, outcome, r.code, r.response.slice(0, 2000), { transport: t.transport, chain: names, position: i, ...(viaPool(t.transport) ? { ip_pool: viaPool(t.transport) } : {}) }],
       );
+    }
+
+    if (reservation) {
+      // Keep only what the own-IP transport took; an uncertain attempt there may have been sent, so it counts.
+      const own = answer !== undefined && capped.has(answer.transport);
+      const took =
+        !own ? []
+        : answer!.result.outcome === 'uncertain' ? recipients.map((r) => r.email)
+        : answer!.result.outcome === 'answered' ? answer!.result.recipients.filter((x) => x.outcome === 'accepted').map((x) => x.email)
+        : [];
+      await settle(c, reservation, countByGroup(took, groupOf));
+      // The pool this message went out from, so its later bounces and complaints count against that IP.
+      if (took.length > 0) await c.query('UPDATE flyttmail.messages SET ip_pool = $3 WHERE id = $1 AND organization_id = $2', [id, org, reservation.pool]);
     }
 
     if (answer?.result.outcome === 'uncertain') {
@@ -229,6 +273,30 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
     if (deferred.length > 0) await deadLetter(c, org, id, `retries exhausted after ${attempt} attempts`, { last_error: deferred[0].response.slice(0, 2000) });
     return finish(c, org, id);
   });
+}
+
+/**
+ * Today's warm-up limit is used up and no other transport may take the mail: it waits for the next UTC day. Not a
+ * delivery attempt: no attempt row, and the retry limit is not touched.
+ */
+async function holdForWarmup(deps: DeliveryDeps, job: SendJob, attempt: number, recipients: { id: string }[]): Promise<'warmup_hold'> {
+  const org = job.organization_id;
+  const id = job.message_id;
+  const at = deps.warmup?.now?.() ?? new Date();
+  const next = nextDayStart(at, deps.warmup?.holdJitterMs?.());
+  await transaction(deps.pool, async (c) => {
+    for (const r of recipients) {
+      await c.query("UPDATE flyttmail.recipients SET status = 'deferred', last_event_at = now() WHERE id = $1 AND organization_id = $2", [r.id, org]);
+      await event(c, org, id, 'deferred', r.id, { reason: 'warmup_daily_limit', next_attempt_at: next.toISOString() });
+    }
+    await c.query(
+      `INSERT INTO flyttmail.retry_jobs (organization_id, kind, ref_id, attempt, run_at, last_error) VALUES ($1, 'delivery', $2, $3, $4, 'warm-up daily limit reached')
+       ON CONFLICT (ref_id) WHERE kind = 'delivery' DO UPDATE SET attempt = EXCLUDED.attempt, run_at = EXCLUDED.run_at, last_error = EXCLUDED.last_error`,
+      [org, id, attempt, next],
+    );
+    await c.query("UPDATE flyttmail.messages SET message_status = 'deferred', updated_at = now() WHERE id = $1 AND organization_id = $2", [id, org]);
+  });
+  return 'warmup_hold';
 }
 
 /** The message's final state from its recipients: any sent → sent; else any bounced → bounced; all suppressed → suppressed; else failed. */

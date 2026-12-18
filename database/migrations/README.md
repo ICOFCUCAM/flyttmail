@@ -15,3 +15,7 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
 - `0004_delivery.sql` (WPs 1.5, 1.9): `delivery_uncertain` allowed as an event type (the contract's
   `email.delivery_uncertain`); one delivery retry row per message and an index on due retries; indexes for the
   sweep of messages left `sending` and for counting a message's attempts.
+- `0005_warmup.sql` (WPs 1.5, 5.4 part): `warmup_days` (limit and use per IP pool, mailbox group and UTC day),
+  `mailbox_providers` (the MX classification cache), `dedicated_ip_pools` (forced RLS), `messages.ip_pool`, and an
+  index on bounce and complaint events by time for the daily health. Granted to `flyttmail_service` only; the app
+  role cannot read or change them.

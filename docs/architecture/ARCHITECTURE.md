@@ -3,7 +3,8 @@
 > **Status:** v1.2. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
 > are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
 > DD-10). v1.2 (2026-12-18, WPs 1.5, 1.9) records how the relay, scheduler and delivery worker were built (§4,
-> DD-11, DD-12); the approved design is unchanged.
+> DD-11, DD-12); the approved design is unchanged. v1.3 (2026-12-18, WPs 1.5, 5.4 part) adds warm-up and IP pools to
+> the worker (§4, DD-13).
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -112,6 +113,13 @@ the commands they answer (PIPELINING). An explicit permanent reply to the body i
 5xx at `RCPT TO` is a hard bounce. A message left `sending` past 15 minutes (a worker that stopped) becomes
 `delivery_uncertain`, with an `email.delivery_uncertain` event (migration 0004) and a dead letter.
 
+**As built (v1.3, WPs 1.5, 5.4 part):** before the chain is tried, the worker reserves the email's recipients on the
+warm-up day rows of one IP pool ([`packages/warmup`](../../packages/warmup/README.md), migration 0005): the pool with
+the most room among those the organization may use (its dedicated pools, or else the shared ones), checked per
+mailbox provider and against the broadcast share. Without room the warm-up transports leave the chain and the email
+overflows to the rest; with none left it is held until the next UTC day as a `retry_jobs` row, not an attempt. The
+room of recipients the own MTA did not accept is given back in the transaction that records the attempt (DD-13).
+
 ## 5. Data and tenancy
 
 Schema: plan §3.8, implemented in `database/migrations/0001_initial_schema.sql` (49 tables in schema `flyttmail`).
@@ -191,6 +199,7 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-10 | Content behind a `ContentStore` interface; local disk until object storage exists (`I-03`) | The spec's self-hosted fallback (§8); an S3-compatible store replaces it without touching the send path |
 | DD-11 | Delivery retries and scheduled sends are PostgreSQL rows (`retry_jobs`, `scheduled_messages`) that the scheduler promotes to the outbox when due, not delayed BullMQ jobs | Losing Redis then loses no retry and no schedule (§7); the queue only ever holds work that is due. Costs one polling pass per second |
 | DD-12 | A `deferred` message is claimable only when it has no `retry_jobs` row; a suspended organization's job is delayed in the queue (held), not failed | A redelivered or duplicate job cannot cut a backoff short; held mail resumes by itself when the organization is reinstated |
+| DD-13 | Warm-up limits are rows per (pool, mailbox group, UTC day), reserved for the whole email before sending and locked in (pool, mailbox_group) order; the pool is named to the MTA by an unsigned `X-Flyttmail-Pool` header put in front of the signed message, only for warm-up transports, and removed by the MTA | Concurrent workers cannot exceed a limit or deadlock; an email is never split across IPs; the DKIM signatures stay valid because the header is outside them and never reaches the recipient |
 
 ## 11. Open points
 

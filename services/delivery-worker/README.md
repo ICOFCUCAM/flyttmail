@@ -43,10 +43,31 @@ A worker that dies mid-send leaves the message `sending`; the scheduler's sweep 
 | Name | What |
 |------|------|
 | `smtp` | An SMTP relay: FlyttMail's own Postfix (ADR-006, `infrastructure/mta`). STARTTLS required unless `SMTP_REQUIRE_TLS=false`; DSNs asked for (ENVID = message id) with `SMTP_DSN=true`. The session's stage is followed from nodemailer's transaction log, reply by reply (PIPELINING sends `MAIL FROM`, `RCPT TO` and `DATA` together) |
+| `relay` | A second SMTP relay (`RELAY_SMTP_*`, no DSNs) for mail that does not fit the own IPs' warm-up limits |
 | `log` | Development: writes `<id>.eml` to `LOG_TRANSPORT_DIR` and accepts every recipient. Sends nothing |
 
-`TRANSPORTS=smtp,log` is a chain in priority order. Choosing transports per message (the router, WP 4.3) and
-choosing a sending IP (warm-up pools) are not part of this worker yet; see Known limits.
+`TRANSPORTS=smtp,relay` is a chain in priority order; a name given twice is refused. Choosing transports per message
+(the router, WP 4.3) is not part of this worker yet.
+
+## Warm-up and IP pools
+
+The transports in `WARMUP_TRANSPORTS` (normally `smtp`, FlyttMail's own MTA) are limited by the warm-up rules of
+[`packages/warmup`](../../packages/warmup/README.md). Before sending, the worker classifies the recipients' mailbox
+providers and reserves room for the whole email in one pool; after the attempt, in the transaction that records it,
+it gives back the room of every recipient the own MTA did not accept.
+
+- **With room:** the chain is tried as configured. With IP pools, the raw message for a warm-up transport gets an
+  unsigned `X-Flyttmail-Pool: <pool>` header in front of the signed headers; the MTA routes on it to that pool's
+  IP and removes it (`infrastructure/mta`, `submission_header_checks`). The pool is recorded on the message
+  (`messages.ip_pool`) and in the attempt's `routing_decision`.
+- **Without room:** the warm-up transports are left out of the chain and the email overflows to the others (for
+  example `relay`). If none is left, the email is held until the next UTC day (up to 20 minutes of jitter) with a
+  `retry_jobs` row and a `deferred` event, reason `warmup_daily_limit`; this does not count as an attempt.
+- **Production guard:** with `NODE_ENV=production`, the `smtp` transport and `SMTP_DSN=true` (the own MTA), the
+  worker refuses to start unless `WARMUP_TRANSPORTS` is set: `smtp` while warming up, `none` once the IPs are warm.
+
+The API reads the same `WARMUP_*` settings for `GET /admin/warmup` and `/admin/ip-pools`; they must match the
+worker's.
 
 ## Run
 
@@ -64,6 +85,9 @@ DATABASE_URL=… REDIS_URL=redis://… TRANSPORTS=smtp SMTP_HOST=… HELO_HOSTNA
 | `LOCAL_SECRETS_FILE`, `LOCAL_SECRETS_KEY` | for the local store | Self-hosted fallback (WP 0.4) |
 | `TRANSPORTS` | no | Default `log` |
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_DSN`, `SMTP_CA_FILE`, `HELO_HOSTNAME` | for `smtp` | The relay |
+| `RELAY_SMTP_HOST`, `RELAY_SMTP_PORT` (587), `RELAY_SMTP_SECURE`, `RELAY_SMTP_REQUIRE_TLS`, `RELAY_SMTP_USER`, `RELAY_SMTP_PASSWORD` | for `relay` | The overflow relay |
+| `WARMUP_TRANSPORTS` | in production with the own MTA | Transports limited by warm-up; empty or `none` = off |
+| `WARMUP_SCHEDULE`, `WARMUP_GROWTH`, `WARMUP_TARGET_DAILY`, `WARMUP_BROADCAST_SHARE`, `WARMUP_MAX_BOUNCE_RATE`, `WARMUP_MAX_COMPLAINT_RATE`, `WARMUP_GROUPS`, `WARMUP_GROUP_SHARE`, `WARMUP_IP_POOLS` | no | See [`packages/warmup`](../../packages/warmup/README.md); defaults as in the prototype |
 | `LOG_TRANSPORT_DIR` | no | Default `data/outbox` |
 | `PLATFORM_DKIM_DOMAIN`, `PLATFORM_DKIM_SELECTOR`, `PLATFORM_DKIM_KEY_REF` | no | The second signature; the key by reference |
 | `CONTENT_DIR` | no | The API's content store directory (local profile); default `data/content` |
@@ -77,18 +101,17 @@ Passwords and keys come from the deployment's secret injection; never from the r
 npm test --workspace @flyttmail/delivery-worker
 ```
 
-26 tests, no database needed: the SMTP transport against a scripted SMTP server (`test/smtp-script.ts`, exported as
+28 tests, no database needed: the SMTP transport against a scripted SMTP server (`test/smtp-script.ts`, exported as
 `@flyttmail/delivery-worker/testing`) with and without PIPELINING — accepted, `RCPT TO` 5xx and 4xx per address,
 every address refused, final reply 5xx and 4xx, a drop after the body and in the middle of it (uncertain), the `DATA`
 command refused or dropped, `MAIL FROM` refused, nothing listening (unavailable), DSN parameters — and the built
-message, with both DKIM signatures verified by mailauth. The end-to-end tests are in
-[`apps/api/test/delivery.test.ts`](../../apps/api/test/delivery.test.ts).
+message, with both DKIM signatures verified by mailauth — and the start-up checks (`test/main.test.ts`: the production
+guard, invalid warm-up settings, a transport named twice). The end-to-end tests are in
+[`apps/api/test/delivery.test.ts`](../../apps/api/test/delivery.test.ts) and, for warm-up,
+[`apps/api/test/warmup.test.ts`](../../apps/api/test/warmup.test.ts).
 
 ## Known limits
 
-- **Warm-up and IP pools are not ported yet.** The prototype's warm-up limits, per-provider limits, per-IP pools and
-  dedicated IPs (WP 1.5, WP 5.4 part) still live in `prototype/`. Until they are ported, this worker must not send
-  production volume from own IPs.
 - **No DSN or bounce ingestion.** Asynchronous bounces and complaints are the inbound worker's (WP 1.5 part,
   `services/inbound-worker`): `delivered`, asynchronous `bounced` and `complained` come only from that evidence.
 - **One transport chain for all mail**; the router (WP 4.3) picks per message later.

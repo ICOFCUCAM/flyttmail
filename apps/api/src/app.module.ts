@@ -2,6 +2,7 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AccountController } from './account/account.controller.ts';
 import { AdminController, AdminGuard } from './admin/admin.controller.ts';
+import { IpPoolsController, WarmupController } from './admin/warmup.controller.ts';
 import { ApiKeysController } from './api-keys/api-keys.controller.ts';
 import { ApiKeysService } from './api-keys/api-keys.service.ts';
 import { ApiKeyGuard } from './auth/api-key.guard.ts';
@@ -25,7 +26,7 @@ export class AppModule {
   static forRoot(config: ApiConfig, pools: Pools): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, ApiKeysController, AccountController, EmailsController, AdminController],
+      controllers: [HealthController, ApiKeysController, AccountController, EmailsController, AdminController, WarmupController, IpPoolsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: POOLS, useValue: pools },

@@ -44,6 +44,11 @@ export class Database implements OnModuleDestroy {
     return this.pools.app;
   }
 
+  /** The service role's pool, for operator code that opens its own transactions (the warm-up status). */
+  get servicePool(): pg.Pool {
+    return this.pools.service;
+  }
+
   /** A transaction as the service role. Operator provisioning only (admin module). */
   async service<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pools.service.connect();

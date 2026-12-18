@@ -1,5 +1,7 @@
 // API settings from the environment. Secrets (database passwords, ADMIN_TOKEN) come from the secret store
 // (D-06) through the deployment's environment; they are never written to the repository.
+import { loadWarmupSettings, type WarmupSettings } from '@flyttmail/warmup';
+
 export interface ApiConfig {
   port: number;
   host: string;
@@ -20,6 +22,8 @@ export interface ApiConfig {
   contentDir: string;
   /** Link domains that make a send fail content screening (and their subdomains). */
   blockedLinkDomains: string[];
+  /** IP warm-up, for the operator routes (/admin/warmup, /admin/ip-pools): the same WARMUP_* as the delivery worker. */
+  warmup?: WarmupSettings;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -40,6 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     tokenEnvironment: production ? 'live' : 'test',
     bodyLimitBytes: Number(env.BODY_LIMIT_BYTES ?? 40 * 1024 * 1024),
     contentDir: env.CONTENT_DIR || 'data/content',
+    warmup: loadWarmupSettings(env),
     blockedLinkDomains: (env.BLOCKED_LINK_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean),
   };
   if (config.adminToken && config.adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');

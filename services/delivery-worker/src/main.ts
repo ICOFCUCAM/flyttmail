@@ -3,6 +3,7 @@ import pg from 'pg';
 import { LocalContentStore } from '@flyttmail/content-store';
 import { redisOptions, STREAMS, type Stream } from '@flyttmail/queues';
 import { LocalSecretStore, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
+import { loadWarmupSettings, systemResolver } from '@flyttmail/warmup';
 import { logTransport, smtpRelay, startWorkers, type Transport } from './index.ts';
 
 // Delivery worker process. Configuration from the environment; secrets (database and SMTP passwords, secret-store
@@ -47,12 +48,34 @@ const transports: Transport[] = (env.TRANSPORTS ?? 'log').split(',').map((name) 
         dsn: env.SMTP_DSN === 'true',
         ca: env.SMTP_CA_FILE ? readFileSync(env.SMTP_CA_FILE) : undefined,
       });
+    case 'relay':
+      // A fallback relay (a third party, if D-23 keeps one): takes the mail the own IPs' warm-up limits cannot.
+      return smtpRelay({
+        name: 'relay',
+        host: required('RELAY_SMTP_HOST'),
+        port: Number(env.RELAY_SMTP_PORT ?? 587),
+        secure: env.RELAY_SMTP_SECURE === 'true',
+        requireTls: env.RELAY_SMTP_REQUIRE_TLS !== 'false',
+        user: env.RELAY_SMTP_USER,
+        password: env.RELAY_SMTP_PASSWORD,
+        heloHostname: required('HELO_HOSTNAME'),
+        dsn: false,
+      });
     case 'log':
       return logTransport(env.LOG_TRANSPORT_DIR ?? 'data/outbox');
     default:
       throw new Error(`unknown transport ${name}`);
   }
 });
+
+for (const [i, t] of transports.entries()) if (transports.findIndex((x) => x.name === t.name) !== i) throw new Error(`TRANSPORTS: ${t.name} is named twice`);
+
+// IP warm-up (packages/warmup). Sending from FlyttMail's own MTA in production without it is refused: a new IP that
+// sends its full volume on day one is blocked for weeks. WARMUP_TRANSPORTS=none opts out explicitly, once warm.
+const warmup = loadWarmupSettings(env, transports.map((t) => t.name));
+if (env.NODE_ENV === 'production' && transports.some((t) => t.name === 'smtp') && env.SMTP_DSN === 'true' && env.WARMUP_TRANSPORTS === undefined) {
+  throw new Error("Set WARMUP_TRANSPORTS (e.g. \"smtp\") when sending from FlyttMail's own MTA, or \"none\" once its IPs are warm");
+}
 
 const streams = (env.STREAMS ?? STREAMS.join(',')).split(',').map((s) => s.trim()) as Stream[];
 for (const s of streams) if (!STREAMS.includes(s)) throw new Error(`unknown stream ${s}`);
@@ -64,6 +87,7 @@ const workers = startWorkers(
     transports,
     platformDkim: env.PLATFORM_DKIM_DOMAIN ? { domain: env.PLATFORM_DKIM_DOMAIN, selector: required('PLATFORM_DKIM_SELECTOR'), keyRef: required('PLATFORM_DKIM_KEY_REF') } : undefined,
     maxAttempts: Number(env.MAX_ATTEMPTS ?? 8),
+    warmup: warmup.transports.length > 0 ? { settings: warmup, resolver: systemResolver() } : undefined,
   },
   { connection: redisOptions(required('REDIS_URL')), streams, concurrency: { transactional: Number(env.CONCURRENCY_TRANSACTIONAL ?? 10), marketing: Number(env.CONCURRENCY_MARKETING ?? 5) } },
 );

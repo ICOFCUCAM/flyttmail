@@ -1,0 +1,23 @@
+{
+  "name": "@flyttmail/warmup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "IP warm-up: daily limits per sending IP pool and mailbox provider, dedicated IPs, on PostgreSQL (WP 1.5; WP 5.4 part).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}

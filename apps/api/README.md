@@ -56,6 +56,19 @@ the outbox relay and scheduler ([`services/scheduler`](../../services/scheduler/
 ([`services/delivery-worker`](../../services/delivery-worker/README.md)), which also applies suppressions at send
 time, as the prototype's worker does. The status and timeline this API shows are the ones they write.
 
+## Warm-up and IP pools (WPs 1.5, 5.4 part)
+
+Operator routes (`ADMIN_TOKEN`), ported from the prototype's `routes/admin.ts`. The API reads the same `WARMUP_*`
+settings as the delivery worker ([`packages/warmup`](../../packages/warmup/README.md)); they must match.
+
+| Operation | Behaviour |
+|-----------|-----------|
+| `GET /admin/warmup` | `{enabled: false}` without `WARMUP_TRANSPORTS`. With one IP: today's limit, used and broadcast use, per mailbox group, and the history. With IP pools: each pool (and whom it is dedicated to), the sum for today, and dedicated pools missing from `WARMUP_IP_POOLS` |
+| `GET /admin/ip-pools` | The configured pools with the organization each is dedicated to, and assignments to pools no longer configured |
+| `PUT /admin/ip-pools/{pool}` | `{organization_id}` dedicates a pool. `409 invalid_state` with `reason_code` `ip_pools_off`, `pool_taken` or `last_shared_pool` (at least one pool stays shared); `404` for an unknown pool or organization, `422` for a malformed id; `403 plan_feature` without the plan feature `dedicated_ip`. A security event `organization.dedicated_ip_assigned` is written |
+| `DELETE /admin/ip-pools/{pool}` | Releases the pool (`organization.dedicated_ip_released`); `404` if it was not dedicated |
+| `PATCH /admin/organizations/{id}` | A plan change to a plan without `dedicated_ip` while the organization owns pools is `409 invalid_state`, `reason_code` `dedicated_ip_assigned`: release the pools first |
+
 ## Known limits
 
 - **Rate limits are per process.** Two API replicas would each allow the full rate. They move to Redis with the
@@ -105,7 +118,7 @@ delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN
 skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-38 tests in three suites.
+58 tests in four suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -133,3 +146,16 @@ contract (`packages/api-contracts`).
   counted as unavailable, a refused envelope not counted as unavailable, a final 5xx counted as a bounce, a Bcc
   header, an unsigned `Feedback-ID`, the sweep requeuing, retries and scheduled mail promoted early, and marketing on
   the transactional queue.
+- `warmup.test.ts` (WPs 1.5, 5.4 part, 20 tests): the daily limit reserved and settled; 30 concurrent senders of 10
+  recipients against a limit of 200 (exactly 20 sent); per-provider limits and health (Gmail, a Workspace domain by
+  MX, the MX cache); IP pools by most room; per-pool health from bounce events (soft bounces not counted); the own
+  MTA path with the pool header, DKIM still passing and `ip_pool` recorded; one IP without the header; overflow to
+  the relay; the own MTA unavailable (relay, no header, room given back); the hold until the next day; only accepted
+  recipients counted; the broadcast share for marketing; dedicated routing (the owner only on its pools, the others
+  never); a dedicated pool missing from the settings; the operator rules, and the app role denied the warm-up tables.
+  Mutation checks, each caught (22): the limit not enforced, no row lock, the broadcast share or group limits
+  ignored, `settle` releasing nothing, the first pool always, a dedicated organization falling back to shared pools,
+  others using dedicated pools, health ignoring the pool, soft bounces counted, group health counting everyone, no
+  halving, a stale MX cache trusted, the pool header to every transport, every recipient counted, no overflow,
+  `ip_pool` not recorded, marketing not a broadcast, the production guard off, the last shared pool assignable, the
+  plan feature not checked, and a downgrade keeping a dedicated IP.
