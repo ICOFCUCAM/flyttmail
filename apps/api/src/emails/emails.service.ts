@@ -7,7 +7,7 @@ import { uuidv7 } from '../common/ids.ts';
 import { securityEvent } from '../common/security-events.ts';
 import { objectBody, pageQuery, UUID } from '../common/validate.ts';
 import type { ApiConfig } from '../config.ts';
-import { contentKey, type ContentStore } from '../content/content-store.ts';
+import { contentKey, type ContentStore } from '@flyttmail/content-store';
 import { CONFIG, Database } from '../database.ts';
 import { QuotaService } from '../quota/quota.service.ts';
 import { screenContent } from './screening.ts';

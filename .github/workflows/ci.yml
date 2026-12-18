@@ -1,5 +1,5 @@
 # Checks on every push and pull request (WP 0.3, A-07). Three jobs:
-#   checks    all tests and type checks, with PostgreSQL (tenant isolation) and OpenBao, none skipped
+#   checks    all tests and type checks, with PostgreSQL (tenant isolation), OpenBao and Redis (delivery), none skipped
 #   mta-e2e   the mail-server end-to-end test (infrastructure/mta/test/e2e.sh) on a throw-away runner
 #   image     the staging image (prototype/Dockerfile) builds and the app answers in it
 # Third-party actions are pinned to commit SHAs; the OpenBao download to its release checksum.
@@ -35,10 +35,18 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       # A throw-away database that exists only for this job.
       DATABASE_ADMIN_URL: postgres://postgres:ci-only-not-a-secret@127.0.0.1:5432/postgres
       BAO_BIN: ${{ github.workspace }}/.ci/bao
+      # The delivery tests' queues (BullMQ); a throw-away Redis for this job.
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -57,7 +65,7 @@ jobs:
       - name: Tests and type checks
         run: npx turbo run test typecheck --force --continue 2>&1 | tee .ci/turbo.log; exit "${PIPESTATUS[0]}"
       - name: No test was skipped
-        # A skipped suite means PostgreSQL or OpenBao was missing: not evidence for AC-1.06 or WP 0.4.
+        # A skipped suite means PostgreSQL, OpenBao or Redis was missing: not evidence for AC-1.06, WP 0.4 or AC-2.02.
         run: |
           grep -E '# (pass|fail|skipped|todo) [0-9]+' .ci/turbo.log
           # A skipped test raises the count; a skipped suite only prints a "# SKIP" line.

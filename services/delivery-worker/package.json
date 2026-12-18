@@ -1,0 +1,34 @@
+{
+  "name": "@flyttmail/delivery-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Delivery worker: claims queued messages, builds and DKIM-signs them, hands them to a transport, records attempts, retries and dead letters (WPs 1.5, 1.9).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/smtp-script.ts"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flyttmail/content-store": "*",
+    "@flyttmail/queues": "*",
+    "@flyttmail/shared-security": "*",
+    "bullmq": "^6.7.16",
+    "ioredis": "^6.2.0",
+    "nodemailer": "^10.6.7",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@flyttmail/database": "*",
+    "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8",
+    "mailauth": "^8.2.1",
+    "typescript": "^7.1.2"
+  }
+}

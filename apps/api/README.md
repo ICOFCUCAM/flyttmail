@@ -52,7 +52,9 @@ organization's key is `404`, never `403`. Key lookup goes through the security-d
 | Enforcement | An active `block` in `policy_actions` on the organization, the key, the domain or the stream refuses the send with `403` and the action's reason code. Other actions (quarantine, rate limit) come with WP 4.x |
 
 Delivery is not part of this API: the `outbox` row (topic `send.<stream>`) and `scheduled_messages` are picked up by
-the outbox relay and workers (WPs 1.5, 1.9), which also apply suppressions at send time, as the prototype's worker does.
+the outbox relay and scheduler ([`services/scheduler`](../../services/scheduler/README.md)) and the delivery worker
+([`services/delivery-worker`](../../services/delivery-worker/README.md)), which also applies suppressions at send
+time, as the prototype's worker does. The status and timeline this API shows are the ones they write.
 
 ## Known limits
 
@@ -64,7 +66,7 @@ the outbox relay and workers (WPs 1.5, 1.9), which also apply suppressions at se
 - **Content on local disk, not encrypted at rest.** Bodies and attachments go to `CONTENT_DIR` (files `0600`) until
   object storage with encryption exists (`I-03`, AC-1.09). Retention purging is WP 2.14.
 - **Domains are created by hand** until the domain module (WP 1.2, blocked on DNS `N-01`, `N-02`).
-- **No delivery yet** (see above).
+- **Delivery is built but not deployed:** the scheduler and delivery worker need Redis (`I-02`) as well.
 
 ## Run
 
@@ -94,15 +96,16 @@ Secrets come from the environment only; in production from OpenBao (WP 0.4). Nev
 ## Test
 
 ```bash
-DATABASE_ADMIN_URL=postgres://postgres:…@127.0.0.1:5432/postgres npm test --workspace @flyttmail/api
+DATABASE_ADMIN_URL=postgres://postgres:…@127.0.0.1:5432/postgres REDIS_URL=redis://127.0.0.1:6379 npm test --workspace @flyttmail/api
 ```
 
-The tests need a PostgreSQL 16 superuser URL. Each run creates a throwaway database and roles
-(`@flyttmail/database/testing`), applies all migrations, and drops them afterwards. Without `DATABASE_ADMIN_URL` the
-suite is skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
+The tests need a PostgreSQL 16 superuser URL, and the delivery suite a Redis URL (`REDIS_URL`). Each run creates a
+throwaway database and roles (`@flyttmail/database/testing`), applies all migrations, and drops them afterwards; the
+delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN_URL` (or `REDIS_URL`) a suite is
+skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-24 tests in two suites.
+38 tests in three suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -114,3 +117,19 @@ contract (`packages/api-contracts`).
   the transaction, no request-hash comparison, no domain restriction, unverified domains allowed, a batch reserving
   one email, no scheduling feature check, canceling in any state, replayed content left behind, no executable-content
   check, header line breaks allowed, no HTML escaping in templates.
+- `delivery.test.ts` (WPs 1.5, 1.9, 14 tests): a send through the API, the outbox relay, the `send.transactional`
+  queue and the delivery worker to a scripted SMTP server, signed twice (both signatures verified by mailauth), Bcc
+  in the envelope only, VERP return path, published once and delivered once; stream isolation (marketing never on the
+  transactional queue); suppressions (per stream) and an all-suppressed message; a hard bounce suppressed for every
+  stream; a refused message failed but not suppressed; deferral with a durable, jittered retry row promoted when due
+  (and no early retry from a stray job); retries exhausted with a dead letter; **the duplicate rule** (no final reply
+  after the body: `delivery_uncertain`, no failover, never resent, shown to the customer as the contract says);
+  failover only when a transport was unavailable; scheduled mail promoted when due; the sweep of a worker that
+  stopped mid-send; suspended (held, the job delayed) and closed organizations; canceled, unknown and other tenants'
+  messages; content gone and a secret-store outage. Mutation checks, together with the worker's own tests, each
+  caught (19): failover after the body, `delivery_uncertain` claimable, the claim ignoring the organization,
+  suppressions off, suppressions ignoring the stream, hard bounces not suppressed, one attempt too many, no jitter,
+  a deferred claim ignoring its retry row, a failed preparation leaving the message `sending`, a drop after the body
+  counted as unavailable, a refused envelope not counted as unavailable, a final 5xx counted as a bounce, a Bcc
+  header, an unsigned `Feedback-ID`, the sweep requeuing, retries and scheduled mail promoted early, and marketing on
+  the transactional queue.

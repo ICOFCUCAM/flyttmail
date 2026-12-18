@@ -12,3 +12,6 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   and makes `rate_per_second` required. The values are **proposed** until pricing is decided (`B-01`).
 - `0003_send_api.sql` (WP 1.3): the `idempotency_keys` table (stored responses for 24 hours, forced RLS) and the
   plans' features (`scheduling` and others on paid plans; **proposed** until `B-01`).
+- `0004_delivery.sql` (WPs 1.5, 1.9): `delivery_uncertain` allowed as an event type (the contract's
+  `email.delivery_uncertain`); one delivery retry row per message and an index on due retries; indexes for the
+  sweep of messages left `sending` and for counting a message's attempts.

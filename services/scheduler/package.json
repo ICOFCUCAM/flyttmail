@@ -1,0 +1,26 @@
+{
+  "name": "@flyttmail/scheduler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Outbox relay and scheduler: publishes committed sends to the queues; promotes due scheduled mail and retries; finds sends a worker never finished (WPs 1.9, 2.2).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flyttmail/queues": "*",
+    "bullmq": "^6.7.16",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}

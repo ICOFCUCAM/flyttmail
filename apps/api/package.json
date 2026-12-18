@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@flyttmail/content-store": "*",
     "@flyttmail/database": "*",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
@@ -22,8 +23,13 @@
   },
   "devDependencies": {
     "@flyttmail/api-contracts": "*",
+    "@flyttmail/delivery-worker": "*",
+    "@flyttmail/queues": "*",
+    "@flyttmail/scheduler": "*",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
+    "bullmq": "^6.7.16",
+    "mailauth": "^8.2.1",
     "typescript": "^7.1.2"
   }
 }

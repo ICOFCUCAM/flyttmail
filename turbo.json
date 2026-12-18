@@ -21,7 +21,8 @@
       "cache": false,
       "passThroughEnv": [
         "BAO_BIN",
-        "DATABASE_ADMIN_URL"
+        "DATABASE_ADMIN_URL",
+        "REDIS_URL"
       ]
     }
   }

@@ -9,7 +9,7 @@ import { RateLimiter } from './auth/rate-limiter.ts';
 import { ApiExceptionFilter } from './common/errors.ts';
 import type { ApiConfig } from './config.ts';
 import { CONFIG, Database, POOLS, type Pools } from './database.ts';
-import { LocalContentStore } from './content/content-store.ts';
+import { LocalContentStore } from '@flyttmail/content-store';
 import { EmailsController } from './emails/emails.controller.ts';
 import { CONTENT_STORE, EmailsService } from './emails/emails.service.ts';
 import { HealthController } from './health.controller.ts';

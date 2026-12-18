@@ -1,8 +1,9 @@
 # FlyttMail — Architecture Specification
 
-> **Status:** v1.1. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
+> **Status:** v1.2. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
 > are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
-> DD-10); the approved design is unchanged.
+> DD-10). v1.2 (2026-12-18, WPs 1.5, 1.9) records how the relay, scheduler and delivery worker were built (§4,
+> DD-11, DD-12); the approved design is unchanged.
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -99,6 +100,18 @@ The plan §3.4 lifecycle, mapped to components and transactions:
 **Retries:** exponential backoff with full jitter, per transport and per recipient domain; after the attempt limit the
 job goes to the dead-letter queue, the message becomes `failed`, and a `dead_letters` row allows operator replay.
 
+**As built (v1.2, WPs 1.5, 1.9):** the outbox relay and the scheduler are one process
+([`services/scheduler`](../../services/scheduler/README.md)); the delivery worker is another
+([`services/delivery-worker`](../../services/delivery-worker/README.md)); both run as `flyttmail_service` and name the
+organization in every statement. The relay marks the message `queued` and publishes `send.<stream>` jobs with the
+outbox row id as job id, in the transaction that marks the rows published. The worker claims a message by moving it
+to `sending` under a row lock, so a job delivered twice sends once. Retries are per message for its deferred
+recipients, on the schedule 1m … 24h (8 attempts) with full jitter, as `retry_jobs` rows (DD-11); per transport and per
+recipient-domain backoff arrive with the router (WP 4.3). The SMTP stage is taken from the server's replies matched to
+the commands they answer (PIPELINING). An explicit permanent reply to the body is `failed` without suppression; only a
+5xx at `RCPT TO` is a hard bounce. A message left `sending` past 15 minutes (a worker that stopped) becomes
+`delivery_uncertain`, with an `email.delivery_uncertain` event (migration 0004) and a dead letter.
+
 ## 5. Data and tenancy
 
 Schema: plan §3.8, implemented in `database/migrations/0001_initial_schema.sql` (49 tables in schema `flyttmail`).
@@ -138,6 +151,7 @@ any tenant: those are protected by the secret store (`D-06`), network isolation 
 |---------|-----------|
 | Redis lost | Accepted messages are safe in Postgres; the outbox relay and scheduler re-publish unpublished and due work |
 | A transport down | Fail over before the body is sent; otherwise `delivery_uncertain` and reconcile |
+| A delivery worker stops mid-send | The message stays `sending`; the scheduler's sweep makes it `delivery_uncertain` after 15 minutes, never resent |
 | Analytics down | Sending and webhooks continue; events queue for the analytics worker |
 | OPALAVA down | Local rules keep enforcing; security events wait in the table until forwarded (`D-19`) |
 | BAUTA down | Existing sessions and keys keep working; optional SSO login falls back (`D-12`) |
@@ -175,6 +189,8 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-08 | Secrets and keys stored only as references | Plan §5.1 secret security; database dumps hold no secrets |
 | DD-09 | Idempotency keys in their own table (`idempotency_keys`, migration 0003) holding the request hash and the response, not on `messages` | A batch is one key for many messages, and a key must be reusable after 24 hours; the unique index makes a concurrent duplicate wait for the first and replay it |
 | DD-10 | Content behind a `ContentStore` interface; local disk until object storage exists (`I-03`) | The spec's self-hosted fallback (§8); an S3-compatible store replaces it without touching the send path |
+| DD-11 | Delivery retries and scheduled sends are PostgreSQL rows (`retry_jobs`, `scheduled_messages`) that the scheduler promotes to the outbox when due, not delayed BullMQ jobs | Losing Redis then loses no retry and no schedule (§7); the queue only ever holds work that is due. Costs one polling pass per second |
+| DD-12 | A `deferred` message is claimable only when it has no `retry_jobs` row; a suspended organization's job is delayed in the queue (held), not failed | A redelivered or duplicate job cannot cut a backoff short; held mail resumes by itself when the organization is reinstated |
 
 ## 11. Open points
 

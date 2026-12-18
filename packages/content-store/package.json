@@ -1,0 +1,18 @@
+{
+  "name": "@flyttmail/content-store",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Message bodies and attachments outside the database (architecture spec §4, DD-10): local disk now, object storage later.",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}

@@ -13,7 +13,11 @@
     "database",
     "tests",
     "packages/api-contracts",
-    "packages/shared-security"
+    "packages/shared-security",
+    "packages/content-store",
+    "packages/queues",
+    "services/scheduler",
+    "services/delivery-worker"
   ],
   "scripts": {
     "test": "turbo run test",
