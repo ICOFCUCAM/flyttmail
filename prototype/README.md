@@ -49,6 +49,7 @@ npm test
 | `SES_REGION`, `SES_SMTP_USER`, `SES_SMTP_PASS` | — | Amazon SES (SMTP interface) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `localhost:1025` | Generic relay provider |
 | `SMTP_REQUIRE_TLS`, `SMTP_CA_FILE`, `SMTP_DSN` | `false`, —, `false` | For FlyttMail's own MTA ([`infrastructure/mta`](../infrastructure/mta/README.md)): refuse plain-text submission, trust a private CA, and ask for DSNs, which come back through `POST /feedback/mta/:token` |
+| `WARMUP_PROVIDERS`, `WARMUP_SCHEDULE`, `WARMUP_GROWTH`, `WARMUP_TARGET_DAILY`, `WARMUP_BROADCAST_SHARE`, `WARMUP_MAX_BOUNCE_RATE`, `WARMUP_MAX_COMPLAINT_RATE` | off, `200,200,500,500,1000,1000,1000`, `1.5`, `50000`, `0.5`, `0.02`, `0.001` | IP warm-up: a daily limit for providers that send from FlyttMail's own IPs ([MTA README](../infrastructure/mta/README.md#ip-warm-up)); `GET /admin/warmup` shows it |
 | `SMTP_RELAY_PORT`, `SMTP_TLS_KEY`, `SMTP_TLS_CERT` | `0` (off) | Customer-facing SMTP relay |
 | `PUBLIC_URL` | `http://localhost:3000` | Base for tracking and unsubscribe links |
 | `HELO_HOSTNAME`, `SPF_INCLUDE`, `BOUNCE_MX_HOST` | `*.flyttmail.local` | Platform DNS identity |

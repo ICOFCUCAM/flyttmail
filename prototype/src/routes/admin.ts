@@ -7,6 +7,7 @@ import { ApiError, parseJson, safeEqual } from '../lib/util.ts';
 import { usageFor } from '../services/emails.ts';
 import { securityEvent } from '../services/security.ts';
 import { sign } from '../services/tracking.ts';
+import { warmupStatus } from '../services/warmup.ts';
 
 export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
   const requireAdmin = (req: FastifyRequest) => {
@@ -70,6 +71,12 @@ export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
       ? db.prepare('SELECT * FROM security_events WHERE account_id = ? ORDER BY created_at DESC LIMIT 500').all(q.account_id)
       : db.prepare('SELECT * FROM security_events ORDER BY created_at DESC LIMIT 500').all()) as { severity: string; details_json: string }[];
     return { data: rows.filter((r) => !q.severity || r.severity === q.severity).map((r) => ({ ...r, details: parseJson(r.details_json, {}) })) };
+  });
+
+  // IP warm-up: today's limit and use, and the last 30 days with the reason for each limit.
+  app.get('/admin/warmup', async (req) => {
+    requireAdmin(req);
+    return warmupStatus(db, config.warmup);
   });
 
   app.get('/admin/feedback-url', async (req) => {

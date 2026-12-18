@@ -18,6 +18,33 @@ export interface SmtpSettings {
   dsn?: boolean;
 }
 
+/**
+ * IP warm-up: one daily limit, in recipients, shared by the providers that send from FlyttMail's
+ * own IPs (services/warmup.ts). Off when `providers` is empty.
+ */
+export interface WarmupSettings {
+  providers: ProviderName[];
+  /** Daily limits for the first growth steps; after the last, the limit grows by `growth` per clean day. */
+  schedule: number[];
+  growth: number;
+  /** The limit never goes above this (also the steady-state daily volume once warm). */
+  targetDaily: number;
+  /** Share of a day's limit that broadcasts may use; the rest is kept for transactional mail. */
+  broadcastShare: number;
+  /** Hold the limit when the previous day's hard-bounce or complaint rate is above these. */
+  maxBounceRate: number;
+  maxComplaintRate: number;
+  /** Halve the limit when a rate is this many times its maximum. */
+  severeFactor: number;
+  /** Rates are only judged with at least this many recipients sent that day. */
+  minSample: number;
+  /** Grow only when the previous day used at least this share of its limit. */
+  minUsedShare: number;
+}
+
+/** Most recipients one email may have (services/emails.ts). The first warm-up day must fit one email. */
+export const MAX_RECIPIENTS_PER_EMAIL = 50;
+
 export type Feature = 'webhooks' | 'scheduling' | 'automations' | 'analytics' | 'broadcasts' | 'dedicated_ip';
 
 export interface PlanDefinition {
@@ -98,6 +125,7 @@ export interface Config {
   blockedLinkDomains: string[];
   /** Development only: let accounts send from domains that are not DNS-verified. */
   allowUnverifiedDomains: boolean;
+  warmup: WarmupSettings;
 }
 
 function bool(v: string | undefined, fallback: boolean): boolean {
@@ -144,6 +172,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     opalavaSecret: env.OPALAVA_SECRET ?? '',
     blockedLinkDomains: (env.BLOCKED_LINK_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
     allowUnverifiedDomains: bool(env.ALLOW_UNVERIFIED_DOMAINS, false),
+    warmup: {
+      providers: (env.WARMUP_PROVIDERS ?? '').split(',').map((p) => p.trim()).filter((p) => p && p !== 'none') as ProviderName[],
+      schedule: (env.WARMUP_SCHEDULE ?? '200,200,500,500,1000,1000,1000').split(',').map((n) => Number(n.trim())),
+      growth: Number(env.WARMUP_GROWTH ?? 1.5),
+      targetDaily: Number(env.WARMUP_TARGET_DAILY ?? 50_000),
+      broadcastShare: Number(env.WARMUP_BROADCAST_SHARE ?? 0.5),
+      maxBounceRate: Number(env.WARMUP_MAX_BOUNCE_RATE ?? 0.02),
+      maxComplaintRate: Number(env.WARMUP_MAX_COMPLAINT_RATE ?? 0.001),
+      severeFactor: 2.5,
+      minSample: 50,
+      minUsedShare: 0.5,
+    },
     ...overrides,
   };
   if (config.providers.length === 0) throw new Error('DELIVERY_PROVIDERS must name at least one provider');
@@ -153,8 +193,32 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   if (config.providers.includes('ses') && (!config.ses.user || !config.ses.pass)) {
     throw new Error('The ses provider needs SES_SMTP_USER and SES_SMTP_PASS');
   }
+  validateWarmup(config, env);
   if (env.NODE_ENV === 'production' && config.signingSecret.startsWith('dev-insecure')) {
     throw new Error('SIGNING_SECRET must be set in production');
   }
   return config;
+}
+
+function validateWarmup(config: Config, env: NodeJS.ProcessEnv): void {
+  const w = config.warmup;
+  for (const p of w.providers) {
+    if (!PROVIDERS.includes(p)) throw new Error(`WARMUP_PROVIDERS: unknown provider "${p}"`);
+  }
+  const ints = (xs: number[]) => xs.every((n) => Number.isInteger(n) && n > 0);
+  if (w.schedule.length === 0 || !ints(w.schedule)) throw new Error('WARMUP_SCHEDULE must be positive whole numbers, e.g. 200,500,1000');
+  if (w.schedule.some((n, i) => i > 0 && n < w.schedule[i - 1])) throw new Error('WARMUP_SCHEDULE must not decrease');
+  if (w.schedule[0] < MAX_RECIPIENTS_PER_EMAIL) throw new Error(`WARMUP_SCHEDULE must start at ${MAX_RECIPIENTS_PER_EMAIL} or more (one email can have that many recipients)`);
+  if (!(w.growth > 1 && w.growth <= 3)) throw new Error('WARMUP_GROWTH must be above 1 and at most 3');
+  if (!ints([w.targetDaily]) || w.targetDaily < w.schedule[w.schedule.length - 1]) throw new Error('WARMUP_TARGET_DAILY must be at least the last WARMUP_SCHEDULE step');
+  if (!(w.broadcastShare >= 0 && w.broadcastShare <= 1)) throw new Error('WARMUP_BROADCAST_SHARE must be between 0 and 1');
+  if (!(w.maxBounceRate > 0 && w.maxBounceRate < 1) || !(w.maxComplaintRate > 0 && w.maxComplaintRate < 1)) {
+    throw new Error('WARMUP_MAX_BOUNCE_RATE and WARMUP_MAX_COMPLAINT_RATE must be between 0 and 1');
+  }
+  // Sending from FlyttMail's own IPs in production without a warm-up limit is refused: a new IP that
+  // sends its full volume on day one is blocked for weeks. WARMUP_PROVIDERS=none opts out explicitly.
+  const ownIps = config.providers.includes('mx') || (config.providers.includes('smtp') && config.smtpRelay.dsn);
+  if (env.NODE_ENV === 'production' && ownIps && env.WARMUP_PROVIDERS === undefined) {
+    throw new Error('Set WARMUP_PROVIDERS (e.g. "smtp") when sending from FlyttMail\'s own IPs, or "none" once the IPs are warm');
+  }
 }

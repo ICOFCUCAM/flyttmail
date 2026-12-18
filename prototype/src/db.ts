@@ -238,6 +238,20 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   emails INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (account_id, day)
 );
+
+-- IP warm-up (services/warmup.ts): one row per UTC day for the pool of own sending IPs.
+-- used/broadcast_used count recipients reserved or accepted; cap is fixed when the day starts.
+CREATE TABLE IF NOT EXISTS warmup_days (
+  pool TEXT NOT NULL,
+  day TEXT NOT NULL,
+  step INTEGER NOT NULL,
+  cap INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  broadcast_used INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (pool, day)
+);
 `;
 
 export function openDatabase(path: string): DB {

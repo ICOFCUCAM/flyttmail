@@ -1,7 +1,7 @@
 // Email engine: validation, templates, quotas and idempotency on the way in.
 import type { DB } from '../db.ts';
 import type { Config } from '../config.ts';
-import { PLANS } from '../config.ts';
+import { MAX_RECIPIENTS_PER_EMAIL, PLANS } from '../config.ts';
 import {
   ApiError,
   type Address,
@@ -71,7 +71,7 @@ export interface EmailRow {
   sent_at: string | null;
 }
 
-const MAX_RECIPIENTS = 50;
+const MAX_RECIPIENTS = MAX_RECIPIENTS_PER_EMAIL;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version']);
 

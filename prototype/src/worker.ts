@@ -2,7 +2,7 @@
 // automation_runs); workers claim due rows atomically, so several worker processes can run.
 import type Mail from 'nodemailer/lib/mailer';
 import type { DB } from './db.ts';
-import type { Config } from './config.ts';
+import type { Config, ProviderName } from './config.ts';
 import { transaction } from './db.ts';
 import { hmac, now, parseJson, type Address } from './lib/util.ts';
 import type { DomainRow } from './services/domains.ts';
@@ -15,6 +15,7 @@ import { insertEmail, prepareEmail, reserveQuota } from './services/emails.ts';
 import { fanOutBroadcast, type BroadcastRow } from './services/broadcasts.ts';
 import { advanceRun, type RunRow } from './services/automations.ts';
 import { evaluateAccounts, forwardSecurityEvents } from './services/security.ts';
+import { reserve, settle, nextDayStart, type Reservation } from './services/warmup.ts';
 
 /** Retry schedule for deferred mail: 1m, 5m, 15m, 1h, 3h, 6h, 12h, 24h. */
 const BACKOFF_SECONDS = [60, 300, 900, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 24 * 3600];
@@ -106,15 +107,37 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
   let provider: string | null = email.provider;
   let final = true;
   let messageId = email.message_id;
+
+  // IP warm-up: providers that send from FlyttMail's own IPs share a daily limit. Mail that does
+  // not fit skips them (to a fallback relay, if the chain has one) or waits for the next UTC day.
+  const capped = new Set(config.warmup.providers);
+  let chain = providers;
+  let reservation: Reservation | undefined;
+  let sentVia: ProviderName | null = null;
+  if (capped.size > 0 && providers.some((p) => capped.has(p.name))) {
+    reservation = reserve(db, config.warmup, recipients.length, Boolean(email.broadcast_id));
+    if (!reservation) chain = providers.filter((p) => !capped.has(p.name));
+    if (chain.length === 0) {
+      holdForWarmup(db, email, recipients);
+      return;
+    }
+  }
+
   try {
-    const res = await deliverWithFailover(providers, { mail: buildMail(config, email, domain), envelope: { from: envelopeFrom, to: recipients } });
+    const res = await deliverWithFailover(chain, { mail: buildMail(config, email, domain), envelope: { from: envelopeFrom, to: recipients } });
     results = res.results;
     provider = res.provider;
+    sentVia = res.provider;
     final = res.final;
     messageId = res.messageId || messageId;
   } catch (err) {
     const message = err instanceof ProviderUnavailableError ? err.message : `Unexpected error: ${(err as Error).message}`;
     results = recipients.map((r) => ({ recipient: r, outcome: 'deferred' as const, response: message }));
+  }
+  if (reservation) {
+    // Count only what this attempt's own-IP provider accepted; release the rest of the reservation.
+    const accepted = results.filter((r) => r.outcome === 'accepted').length;
+    settle(db, reservation, sentVia && capped.has(sentVia) ? accepted : 0);
   }
 
   transaction(db, () => {
@@ -155,6 +178,18 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
       `UPDATE emails SET status = ?, attempts = ?, next_attempt_at = ?, pending_recipients_json = ?, last_error = ?, provider = ?, message_id = ?,
          sent_at = CASE WHEN ? > 0 THEN COALESCE(sent_at, ?) ELSE sent_at END WHERE id = ?`,
     ).run(status, attempt, next, JSON.stringify(status === 'deferred' ? deferred : []), lastError, provider, messageId, accepted.n, now(), email.id);
+  });
+}
+
+/** Today's warm-up limit is used up: wait for the next UTC day. Not a delivery attempt. */
+function holdForWarmup(db: DB, email: EmailRow, recipients: string[]): void {
+  const next = nextDayStart();
+  transaction(db, () => {
+    for (const r of recipients) {
+      recordEvent(db, email.account_id, email.id, 'email.delivery_delayed', r, { reason: 'warmup_daily_limit', next_attempt_at: next });
+    }
+    db.prepare('UPDATE emails SET status = ?, next_attempt_at = ?, pending_recipients_json = ? WHERE id = ?')
+      .run(email.attempts === 0 ? 'queued' : 'deferred', next, JSON.stringify(recipients), email.id);
   });
 }
 

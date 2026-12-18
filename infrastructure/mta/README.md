@@ -84,6 +84,7 @@ Other protections:
    | `SMTP_PASS` | Contents of `/etc/flyttmail/submission-password` |
    | `SMTP_REQUIRE_TLS` | `true` |
    | `SMTP_DSN` | `true`: delivered, delayed and bounced come back through step 5 |
+   | `WARMUP_PROVIDERS` | `smtp`: the IP warm-up limit (next section). Production refuses to start without it. |
    | `SPF_INCLUDE` | `include:_spf.<domain>` |
    | `BOUNCE_MX_HOST` | `mta1.<domain>`. Customer `bounces.<their domain>` MX records point here; the API already lists this record for each domain. |
 
@@ -113,8 +114,37 @@ A new IP has no reputation. Start small and grow only while the numbers stay cle
 | 8–14 | ×1.5 every day while the numbers are clean |
 | 15+ | target volume |
 
-Postfix already limits each receiving domain to 5 parallel connections (`main.cf.in`).
-The daily caps above are not enforced yet: they need a per-IP, per-day sending limit in the workers, which is a later work package. Until that exists, keep FlyttMail's own and the ecosystem's traffic within them. With `D-23`, `smtp,ses` sends the overflow through SES.
+The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
+
+- **One daily limit, counted in recipients.** It covers every provider listed in `WARMUP_PROVIDERS`, the ones sending from FlyttMail's own IPs. Days run on UTC.
+- **How a day's limit is set.** It is fixed when the day's first email needs it, from the day before:
+  - **grows** to the next step, then ×1.5 per day, up to `WARMUP_TARGET_DAILY`, but only if the day before used at least half its limit and had clean numbers;
+  - **holds** if hard bounces were over 2 % or complaints over 0.1 %;
+  - **halves** if either rate was 2.5× that.
+
+  Rates are only judged once at least 50 recipients were sent that day.
+- **Broadcasts** may use at most half of a day's limit, so password resets and other transactional mail always get through.
+- **Mail that doesn't fit** goes to the next provider in `DELIVERY_PROVIDERS`: a relay, if `D-23` keeps one. With no such provider, it waits until the next UTC day.
+  - This is not a delivery attempt.
+  - The customer sees `email.delivery_delayed` with `reason: warmup_daily_limit`.
+- **Only accepted recipients count.** Recipients the MTA refused don't use up the limit.
+- **`GET /admin/warmup`** shows today's limit and use, and the last 30 days with the reason each limit was set and that day's bounce and complaint rates.
+- **The production guard.** In production, the app refuses to start when it sends from its own IPs (`mx`, or `smtp` with `SMTP_DSN=true`) and `WARMUP_PROVIDERS` is not set. Once the IPs are warm, set `WARMUP_PROVIDERS=none`, or simply keep `WARMUP_TARGET_DAILY` as a volume ceiling.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `WARMUP_PROVIDERS` | unset (off) | `smtp`, for the own MTA |
+| `WARMUP_SCHEDULE` | `200,200,500,500,1000,1000,1000` | Limits for the first growth steps (the table above). The first step is at least 50, the most recipients one email can have. |
+| `WARMUP_GROWTH` | `1.5` | Growth per clean day after the schedule |
+| `WARMUP_TARGET_DAILY` | `50000` | Highest daily limit |
+| `WARMUP_BROADCAST_SHARE` | `0.5` | Share of the limit that broadcasts may use |
+| `WARMUP_MAX_BOUNCE_RATE` / `WARMUP_MAX_COMPLAINT_RATE` | `0.02` / `0.001` | Above these, hold; 2.5× these, halve |
+
+Postfix also limits each receiving domain to 5 parallel connections (`main.cf.in`).
+
+Not covered yet:
+- **The limit is shared by all receivers.** Gmail, Microsoft and Yahoo have no separate limits.
+- **One pool for all own IPs.** Per-IP pools come with Stage 5 dedicated IPs.
 
 ## Operations
 
