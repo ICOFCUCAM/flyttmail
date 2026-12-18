@@ -1,9 +1,11 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.0 (2026-12-17).
-> **Naming:** *EIP* is the internal project designation. The final brand stays open until trademark, domain and
-> company-name checks are done (`D-03`, `L-06`, `B-07`). *flyttmail* is only the repository and prototype code name;
-> code identifiers such as `X-Flyttmail-Id` are renamed when the brand is chosen.
+> **Status:** Living document, v1.1 (2026-12-18).
+> **Naming:** the product brand is **NkongMail** (chosen by the product owner on 2026-12-18, `D-03`). Trademark
+> clearance (`L-06`) and the company-name and domain checks (`B-07`) are still to be done, and the brand is not
+> used publicly until they pass. *EIP* remains the internal project designation in this plan. *flyttmail* is only the
+> prototype repository and code name; code identifiers such as `X-Flyttmail-Id` become NkongMail identifiers in the
+> production repository.
 > **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
 > [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–19 and its closing recommendation;
 > complete). This plan organises them
@@ -132,9 +134,9 @@ relationships, data model, delivery routing and security architecture gives you 
 from the beginning. Your own SMTP network can mature as your traffic, operational expertise and reputation grow."*
 This is the same position as ADR-001 (§1.2).
 
-> **Ordering conflict (decision `D-18`).** §17 puts own SMTP (third) before the deployable editions (fourth). The
-> §11 schedule puts the DEPLOYPRO self-hosted edition in weeks 17–20, *before* private SMTP in weeks 21–24, and
-> Stage 5 lists both. **Recommendation:** follow the schedule. The self-hosted edition does not need own IPs: it
+> **Ordering conflict (decision `D-18`, decided 2026-12-18: self-hosted first).** §17 puts own SMTP (third) before
+> the deployable editions (fourth). The §11 schedule puts the DEPLOYPRO self-hosted edition in weeks 17–20, *before*
+> private SMTP in weeks 21–24, and Stage 5 lists both. **Decision:** follow the schedule. The self-hosted edition does not need own IPs: it
 > ships with SES, the customer's SMTP or an external provider. Own SMTP is gated by IP warming (4–8 weeks) and the
 > ADR-001 criteria, so request port 25 (`A-08`) and IPs (`I-04`) early so that warming can run alongside.
 
@@ -1220,8 +1222,8 @@ Postgres *runs on* BAUTA-operated infrastructure. The five optional integrations
 
 ### 6.0 ADR-005: baseline engineering decisions to freeze (Blueprint B §18)
 
-*"I would record these as the baseline engineering decisions."* Status: **proposed for freezing**. Each row is frozen
-when the product owner confirms it (`D-01`). Most rows confirm decisions already in this plan.
+*"I would record these as the baseline engineering decisions."* Status: **frozen** — all 16 rows
+confirmed by the product owner on 2026-12-18 (`D-01`). A change to any row now needs a new ADR that supersedes it.
 
 | Architecture decision | Baseline (source) | Consistent with | Open point |
 |-----------------------|-------------------|-----------------|------------|
@@ -1783,25 +1785,32 @@ infrastructure, support, payment fees and abuse handling.
 
 ## 12. Open decisions
 
-Tracked as `D-*` rows in the register. The most blocking, in the order Blueprint B's closing recommendation implies:
+Tracked as `D-*` rows in the register.
 
-1. **`D-03` Product name** — settle it first: *"Before implementation begins, there is one decision I would settle: the
-   actual product name."* Needs `L-06` (trademark) and `B-07` (company name, domains). Until then *EIP*.
-2. **`D-01` Freeze the baseline (ADR-005, §6.0):** the 16 baseline decisions of Blueprint B §18. Confirm, so Phase 0
-   can start.
-3. **`D-02` / `A-10` Private repository:** Blueprint B §15 recommends a new private repository (example
-   `ICOFCUCAM/email-infrastructure`) rather than continuing in `flyttmail`.
+**Decided on 2026-12-18:**
+
+- **`D-03` Product name: NkongMail.** Still needed before public use: trademark clearance (`L-06`) and the
+  company-name and domain checks (`B-07`).
+- **`D-01` Baseline frozen:** all 16 rows of ADR-005 (§6.0).
+- **`D-02` Repository:** a new private monorepo with the §3.9 layout (proposed name `ICOFCUCAM/nkongmail`); `flyttmail`
+  stays as the prototype and planning repository. Creating it is `A-10`.
+- **`D-18` Stage 5 ordering:** self-hosted edition first (weeks 17–20), then own SMTP (weeks 21–24).
+
+**Still open, most blocking first:**
+
+1. **`A-10` Create the private repository** `ICOFCUCAM/nkongmail` (unblocks WP 0.7).
+2. **`L-06` / `B-07` Trademark, company-name and domain checks for NkongMail** (closes `D-03` and WP 0.6).
+3. **`D-06` Secret store**, **`A-07` CI access** and **`C-05` DEPLOYPRO manifest documentation** (Phase 0).
 4. **`D-11` Database hosting:** Blueprint B §10 settles that EIP owns its Postgres and storage. Open: does the
    managed-cloud database run on BAUTA-operated infrastructure or separately?
-5. **`D-18` Stage 5 ordering:** self-hosted edition before own SMTP (schedule, recommended) or after it (§17).
-6. **`D-19` Security policy engine:** which enforcement actions run automatically and which need human approval;
+5. **`D-19` Security policy engine:** which enforcement actions run automatically and which need human approval;
    behaviour while OPALAVA is unavailable.
-7. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
-8. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
+6. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
+7. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
    custom); the entitlements per tier are still undefined.
-9. **`D-10` Resend compatibility scope:** which SDKs and versions.
-10. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
-    (inactive).
+8. **`D-10` Resend compatibility scope:** which SDKs and versions.
+9. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
+   (inactive).
 
 ## 13. Pending input from the product owner
 
@@ -1820,6 +1829,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.1: product-owner decisions recorded. `D-03` brand **NkongMail** (pending `L-06`, `B-07`); `D-01` ADR-005 baseline frozen; `D-02` new private repository (proposed `ICOFCUCAM/nkongmail`); `D-18` self-hosted edition before own SMTP. §12 rewritten into decided and open lists. |
 | 2026-12-17 | v1.0: implementation outline rearranged by Blueprint B stage. §8.1 programme structure (was 8.0); §8.2–8.7 hold Stages 1–6 with the phases' work packages in numeric order; Phase 4 split into its security track (Stage 4, §8.5) and its routing and self-hosted track (Stage 5, weeks 17–20, §8.6), with the acceptance criteria split to match; release gates renumbered to §8.8. No work-package text changed. New [Implementation Register](./IMPLEMENTATION_REGISTER.md) tracks all 73 work packages; How-to step 4 added. |
 | 2026-12-17 | v0.9: Blueprint B §7.3–19 and its closing recommendation added verbatim to `source/` (Blueprint B is now complete) and integrated. New: §1.3 recommended sequence, ordering conflict and "name first" step; §3.8 data architecture (15 entity areas mapped to the prototype schema, tenant isolation with RLS and pooled-connection tests, storage strategy, retention); §3.9 repository structure with a port map and the engineering policy (also How-to rule 3); §4.1 group structure (WANKONG, Arbeida) and the availability rule; §5.4 ten detectors, §5.5 enforcement flow (gap: the prototype suspends accounts, not keys, with no expiry), §5.6 sixteen controls, GDPR, and the content-out-of-telemetry rule (prototype complies); §6 stack table per §10 with the BAUTA decision; §6.0 ADR-005 baseline to freeze; §6.2 deployment editions, self-hosted provisions, restricted deployment agent, sizing and `email-platform-stack`; §7.1 compliance programme and Gmail requirements; §8.1 six stages and the 24-week schedule mapped to phases; Phase 6; §8.8 release gates and service objectives; §9 rewritten to the Blueprint B pricing with a diff against `src/config.ts`, self-hosted licences, add-ons; §15 references. WPs 0.6–0.11, 1.8, 1.9, 2.13, 2.14, 3.9–3.13, 4.11–4.14, 6.1–6.8 added; 0.1, 0.2, 4.4, 4.5, 4.7 expanded. Register: `D-18`–`D-22`, `A-10`, `I-10`, `N-06`, `C-11`, `L-07`–`L-10`, `B-08` added; `D-01`, `D-02`, `D-03`, `D-07`, `D-09`, `D-11`, `I-01`, `I-03`, `C-01`–`C-04`, `C-10`, `B-01`, `B-03`, `B-05`, `B-06` updated. |
 | 2026-12-17 | v0.8: Blueprint B §6–7.2 added verbatim to `source/` and integrated. New §2.1–2.7: the six console workspaces, transactional email (with the stream-isolation design), Template Studio (visual and developer builders), campaign management, automation engine (examples expressed as workflows), inbound email (separate pipeline and boundary), analytics (with the opens/clicks signal caveat). Each source item has a status and a work package. §5 restructured: 5.1 security responsibility model (nine layers checked against the prototype), 5.2 OPALAVA Email Security Intelligence with the five-action enforcement layer, 5.3 threat controls. Recorded prototype gaps: no transactional/marketing isolation; DKIM keys and webhook secrets in plain text; mutable audit records. WPs 1.7, 2.11, 2.12, 3.6–3.8, 4.10 added; WPs 2.5, 3.5, 4.1, 4.4, 5.3 expanded; register `D-15`–`D-17`, `S-09`, `I-08`, `I-09`. |

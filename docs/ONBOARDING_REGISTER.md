@@ -20,7 +20,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 22 | 0 |
+| D — Decisions | 22 | 3 |
 | A — Accounts and access | 10 | 0 |
 | S — Secrets and credentials | 9 | 0 |
 | I — Infrastructure | 10 | 0 |
@@ -35,9 +35,9 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| D-01 | Freeze the baseline engineering decisions (ADR-005, plan §6.0: the 16 rows of Blueprint B §18: NestJS, PostgreSQL, Redis + BullMQ, Next.js, React Email, SES + provider abstraction, Postfix progressively, Resend-compatible API, OPALAVA, optional BAUTA, DEPLOYPRO, SaaS + annual self-hosted + enterprise, modular monolith with independently scalable workers, tenant isolation and RLS, proprietary closed-source) | Decides that Phase 1 is a port to the target stack | Phase 0 | PO | Open | Blueprint B §3.3 and §18; all rows consistent with the plan |
-| D-02 | Repository: a new private monorepo with the Blueprint B §15 layout (recommended; example `ICOFCUCAM/email-infrastructure`, plan §3.9), or continue in `flyttmail` | CI, deploys, code sharing | Phase 0 | PO | Open | Name follows `D-03`; see `A-10` |
-| D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | Open | Kept open until `L-06` and `B-07` clear; internal designation "EIP"; proposed tagline "The communication infrastructure for modern software". Blueprint B: settle this **before implementation begins**; distinct from BAUTA and OPALAVA (WP 0.6) |
+| D-01 | Freeze the baseline engineering decisions (ADR-005, plan §6.0: the 16 rows of Blueprint B §18: NestJS, PostgreSQL, Redis + BullMQ, Next.js, React Email, SES + provider abstraction, Postfix progressively, Resend-compatible API, OPALAVA, optional BAUTA, DEPLOYPRO, SaaS + annual self-hosted + enterprise, modular monolith with independently scalable workers, tenant isolation and RLS, proprietary closed-source) | Decides that Phase 1 is a port to the target stack | Phase 0 | PO | Ready | 2026-12-18: all 16 rows frozen by the PO (plan §6.0, ADR-005) |
+| D-02 | Repository: a new private monorepo with the Blueprint B §15 layout (recommended; example `ICOFCUCAM/email-infrastructure`, plan §3.9), or continue in `flyttmail` | CI, deploys, code sharing | Phase 0 | PO | Ready | 2026-12-18: new private monorepo with the Blueprint B §15 layout; proposed name `ICOFCUCAM/nkongmail`; `flyttmail` stays as prototype and planning repo. Creation tracked in `A-10` |
+| D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **NkongMail**. Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
 | D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
 | D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
@@ -51,12 +51,12 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-16 | "Preview across email clients" (Blueprint B §6.2): build our own rendering farm, or license an inbox-preview API (for example Litmus or Email on Acid) | Template Studio (WP 3.8) | Phase 3 | PO | Open | Licensing is faster; building avoids per-preview cost |
 | D-17 | Support-ticket targets for inbound email (Blueprint B §6.5): which helpdesk systems to connect first (for example Zendesk, Freshdesk, Jira Service Management, or a group product) | Inbound Email Engine (WP 5.3) | Phase 5 | PO | Open | |
 | D-14 | Default delivery policies: message types (transactional, marketing, system) and the routes permitted for each; default transport order; cost policies offered to tenants (cheapest, balanced, best deliverability); geographic/regulatory rules | Transport selection engine (WP 4.3), plan §3.7 | Phase 4 | PO | Open | Recommended: keep marketing off the transactional SES pool from day one |
-| D-18 | Stage 5 ordering: DEPLOYPRO self-hosted edition (weeks 17–20) before private SMTP (weeks 21–24) as the Blueprint B §11 schedule says, or own SMTP first as §17's sequence says | Phase 4/5 sequencing | Phase 4 | PO | Open | Recommended: schedule order; start port 25 (`A-08`) and IPs (`I-04`) early (plan §1.3) |
+| D-18 | Stage 5 ordering: DEPLOYPRO self-hosted edition (weeks 17–20) before private SMTP (weeks 21–24) as the Blueprint B §11 schedule says, or own SMTP first as §17's sequence says | Phase 4/5 sequencing | Phase 4 | PO | Ready | 2026-12-18: self-hosted edition first (weeks 17–20), then own SMTP (weeks 21–24). Start port 25 (`A-08`) and IPs (`I-04`) early |
 | D-19 | Security policy engine: severity rules; which enforcement actions are automatic and which need human approval; reason codes and default expiry; failure policy while OPALAVA is unavailable | Enforcement (WP 4.4), availability rule (plan §4.1) | Phase 4 | PO + OPALAVA | Open | Recommended: key-scoped rate-limit/suspend automatic with expiry; tenant-wide block needs approval; local rules continue during an OPALAVA outage |
 | D-20 | When Kubernetes is "justified" (Blueprint B §10): criteria for moving from Docker Compose to Kubernetes; multi-region timing | Infrastructure | Phase 4 | PO | Open | Suggest: when more than one worker node per role or multi-region is needed |
 | D-21 | Recovery time and recovery point objectives (RTO/RPO) per edition | Release gates "Disaster recovery" (plan §8.8) | Phase 2 | PO | Open | |
 | D-22 | What a "project" is in the pricing (Free: one project; Developer: multiple projects): a sub-unit of an organisation with its own keys, domains and logs? | Plan limits (WP 3.11) | Phase 3 | PO | Open | The prototype has no project concept |
-| D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names depend on `D-03` |
+| D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names now follow NkongMail (for example `@nkongmail/sdk`), once `L-06` clears |
 
 ## A — Accounts and access
 
@@ -70,7 +70,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
 | A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
 | A-09 | A Resend account (test plan is enough) with a verified test domain | Reference side of the compatibility test suite (record real Resend behaviour); testing the migration toolkit | Phase 2 | PO | Open | Test use only; key stored per `D-06` |
-| A-10 | New private GitHub repository for the product (example `ICOFCUCAM/email-infrastructure`), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | Created by the PO (or by Claude on request); after `D-03` so it carries the brand |
+| A-10 | New private GitHub repository for the product (example `ICOFCUCAM/email-infrastructure`), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | Proposed name `ICOFCUCAM/nkongmail` (private). Created by the PO, or by Claude on request |
 | A-08 | Hetzner port 25 egress unblock request for MTA servers | Own SMTP delivery | Phase 5 | PO | Open | Blocked by default on new cloud servers; request early |
 
 ## S — Secrets and credentials
@@ -139,7 +139,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | L-02 | Marketing consent and unsubscribe rules per market (GDPR, ePrivacy, Norwegian Marketing Control Act, CAN-SPAM) | Campaign features | Phase 3 | PO | Open | |
 | L-03 | Data Processing Agreement and sub-processor list (AWS, Hetzner, the fallback relay) | B2B customers in the EU | Phase 1 (commercial) | PO | Open | |
 | L-04 | Customer verification (KYC) for paid plans and higher limits | Abuse prevention | Phase 2 | PO | Open | |
-| L-06 | Trademark clearance for candidate brand names (EUIPO, Norway, USPTO, and the WIPO Madrid system if going international) | Choosing the final brand (`D-03`) | Phase 1 (commercial) | PO | Open | |
+| L-06 | Trademark clearance for candidate brand names (EUIPO, Norway, USPTO, and the WIPO Madrid system if going international) | Choosing the final brand (`D-03`) | Phase 1 (commercial) | PO | Open | Candidate to clear: **NkongMail** (word mark; classes 9, 38 and 42 suggested) |
 | L-07 | GDPR data subject rights: export and deletion workflows, retention schedule, records of processing | Blueprint B §7.5 and §13 (WP 3.12, 2.14) | Phase 3 | PO | Open | |
 | L-08 | Sector compliance for private enterprise (banks, universities, government contractors, healthcare): applicable requirements, security questionnaires, contractual controls | Blueprint B §9.3 and §13 | Phase 5 | PO | Open | |
 | L-09 | Privacy: tracking disclosure and privacy notice; published security contact | Blueprint B §13 (WP 3.13) | Phase 1 (commercial) | PO | Open | |
@@ -155,6 +155,6 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | Candidates named in Blueprint B: OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand, Arbeida |
 | B-04 | Enterprise offer: dedicated IP pricing, SLA terms | Phase 5 | Phase 5 | PO | Open | |
 | B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`), with the complaint-handling process | Required by mailbox providers and SES | Phase 1 | PO | Open | Mailboxes in `N-06` |
-| B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | |
+| B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | Check the company name and domains for **NkongMail** (for example `nkongmail.com`, `.io`, `.no`) |
 | B-06 | Pricing for the self-hosted licence and private enterprise contracts | Operating models two and three | Phase 4 | PO | Open | Self-hosted prices proposed (plan §9.2); private enterprise custom |
 | B-08 | Independent penetration test: vendor, scope, budget, timing | Release gate "Security" (plan §8.8) | Phase 2 | PO | Open | Critical findings must be resolved before commercial availability |
