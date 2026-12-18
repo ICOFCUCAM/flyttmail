@@ -159,7 +159,6 @@ Postfix also limits each receiving domain to 5 parallel connections (`main.cf.in
 
 Not covered yet:
 - **Redacted complaints.** A complaint whose recipient Microsoft redacted counts toward the total's health but not Microsoft's, since the recipient is unknown.
-- **Dedicated IPs for one customer.** Every customer's mail shares the pools. Reserving a pool for one account (the `dedicated_ip` plan feature) comes with Stage 5.
 
 ### Several sending IPs (IP pools)
 
@@ -184,6 +183,33 @@ Each extra IP starts with no reputation, so each is warmed up on its own. The ap
 - **A new IP joins at the first step** while the others keep their limits. Add its DNS records first (each IP needs its own A record, PTR and SPF entry: see [the DNS plan](../../docs/dns/mail.flyttmail.com.md)). Then add it to `IP_POOLS`, run `provision.sh`, and add it to `WARMUP_IP_POOLS`, in that order.
 - **A pool name the MTA doesn't know** is answered with `451 4.3.0 unknown IP pool`. The app keeps the email and retries, so a settings mismatch never sends from the wrong IP.
 - `WARMUP_TARGET_DAILY` is per IP: the total once warm is the number of IPs × the target.
+
+### Dedicated IPs
+
+An IP pool can belong to one account, on a plan with dedicated IPs (`dedicated_ip`: Enterprise). Nothing changes on the MTA: a dedicated IP is an ordinary pool in `IP_POOLS` and `WARMUP_IP_POOLS`.
+
+- **Who sends from where.**
+  - The account sends only from its own pools; with several, the least-used one first.
+  - Every other account sends only from the pools no account owns.
+- **A full dedicated pool doesn't spill into the shared ones.** Its mail overflows to a relay or waits for the next day, like any other mail over the limit. A dedicated sender's reputation stays its own, in both directions.
+- **A dedicated IP warms up on that customer's volume.** It has its own schedule and health like every pool. A new IP for a customer starts at the first step, so plan its warm-up with them.
+- **Operator API** (needs `ADMIN_TOKEN`):
+
+  | Request | Does |
+  |---------|------|
+  | `GET /admin/ip-pools` | Each pool and the account it belongs to, if any |
+  | `PUT /admin/ip-pools/<pool>` with `{"account_id": "acc_…"}` | Dedicates the pool to the account |
+  | `DELETE /admin/ip-pools/<pool>` | Returns it to the shared pools |
+
+- **The rules it enforces:**
+  - The pool must be in `WARMUP_IP_POOLS`, and the account's plan must include dedicated IPs.
+  - A pool belongs to at most one account.
+  - The last shared pool can't be dedicated, or every other account would have no IP.
+  - An account keeps its plan's dedicated IPs until they are released: changing it to a plan without them is refused while it has any.
+  - Assigning and releasing are recorded as security events (`account.dedicated_ip_assigned` / `_released`).
+- **A dedicated pool removed from `WARMUP_IP_POOLS`** (for example, the IP was returned) holds that account's mail rather than sending it from a shared IP. `GET /admin/warmup` lists it under `unconfigured_dedicated_pools`. Release it or put it back.
+- `GET /admin/warmup` shows `dedicated_to` for each pool.
+- Customers don't see their dedicated IPs in the API or console yet; that comes with the private-enterprise work (WP 5.4).
 
 ## Operations
 

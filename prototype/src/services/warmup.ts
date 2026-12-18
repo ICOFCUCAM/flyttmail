@@ -15,6 +15,10 @@
 // Each sending IP is its own pool (WARMUP_IP_POOLS) with all of the above to itself, judged only on
 // the mail it sent: an email goes to the pool with the most room left, and the MTA sends it from that
 // pool's IP. A new IP added later starts at the first step while the others keep their limits.
+// A pool can be dedicated to one account (plan feature dedicated_ip, set by an operator in
+// ip_pool_accounts): that account sends only from its own pools, and everyone else only from the
+// pools no account owns. When a dedicated pool is full, its mail overflows or waits like any other;
+// it never spills into the shared pools, so a dedicated sender's reputation stays its own.
 // Broadcasts may use only broadcastShare of a day's limit, so transactional mail keeps flowing.
 // Mail that does not fit goes to the next provider in the failover chain (a relay, if D-23 keeps
 // one) or waits for the next day.
@@ -159,12 +163,39 @@ function ensureDay(db: DB, w: WarmupSettings, day: string, pool = POOL): WarmupD
   return db.prepare('SELECT * FROM warmup_days WHERE pool = ? AND day = ?').get(pool, day) as unknown as WarmupDay;
 }
 
+/** Pools dedicated to an account, as assigned (some may no longer be in WARMUP_IP_POOLS). */
+export function dedicatedPools(db: DB): Map<string, string> {
+  const rows = db.prepare('SELECT pool, account_id FROM ip_pool_accounts').all() as { pool: string; account_id: string }[];
+  return new Map(rows.map((r) => [r.pool, r.account_id]));
+}
+
+/**
+ * The pools an account may send from: its dedicated pools if it has any, otherwise the shared ones.
+ * An account whose dedicated pools are all missing from WARMUP_IP_POOLS gets none (its mail waits)
+ * rather than falling back to the shared pools.
+ */
+export function poolsFor(db: DB, w: WarmupSettings, accountId?: string): string[] {
+  const all = ipPools(w);
+  if (w.ipPools.length === 0) return all; // one IP: nothing can be dedicated
+  const owners = dedicatedPools(db);
+  const own = [...owners].filter(([, a]) => a === accountId).map(([p]) => p);
+  if (own.length > 0) return all.filter((p) => own.includes(p));
+  return all.filter((p) => !owners.has(p));
+}
+
 /**
  * Reserve room today for an email's recipients, given per mailbox group (a plain number means
  * all "other"), in the IP pool with the most room left that fits. All or nothing within a pool:
  * undefined when no pool has room in its total and in every limited group.
  */
-export function reserve(db: DB, w: WarmupSettings, recipients: number | GroupCounts, broadcast: boolean, at: Date = new Date()): Reservation | undefined {
+export function reserve(
+  db: DB,
+  w: WarmupSettings,
+  recipients: number | GroupCounts,
+  broadcast: boolean,
+  at: Date = new Date(),
+  accountId?: string,
+): Reservation | undefined {
   const byGroup: GroupCounts = typeof recipients === 'number' ? { other: recipients } : recipients;
   const count = Object.values(byGroup).reduce((a, b) => a + (b ?? 0), 0);
   const limited = w.groups.filter((g) => (byGroup[g] ?? 0) > 0);
@@ -173,7 +204,7 @@ export function reserve(db: DB, w: WarmupSettings, recipients: number | GroupCou
     d.used + n <= d.cap && !(broadcast && d.broadcast_used + n > Math.floor(d.cap * w.broadcastShare));
   return transaction(db, () => {
     // Least-used share first (ties in WARMUP_IP_POOLS order), so every IP gets the volume it needs to grow.
-    const pools = ipPools(w)
+    const pools = poolsFor(db, w, accountId)
       .map((pool, i) => ({ pool, i, d: ensureDay(db, w, day, pool) }))
       .sort((a, b) => a.d.used / a.d.cap - b.d.used / b.d.cap || a.i - b.i);
     for (const { pool, d } of pools) {
@@ -249,11 +280,14 @@ export function warmupStatus(db: DB, w: WarmupSettings, at: Date = new Date()) {
   const day = utcDay(at);
   const base = { enabled: true, providers: w.providers, target_daily: w.targetDaily };
   if (w.ipPools.length === 0) return { ...base, ...poolStatus(db, w, POOL, day) };
-  const pools = Object.fromEntries(w.ipPools.map((p) => [p, poolStatus(db, w, p, day)]));
+  const owners = dedicatedPools(db);
+  const pools = Object.fromEntries(w.ipPools.map((p) => [p, { dedicated_to: owners.get(p) ?? null, ...poolStatus(db, w, p, day) }]));
   const sum = (k: 'limit' | 'used' | 'remaining' | 'broadcast_limit' | 'broadcast_used') => Object.values(pools).reduce((a, p) => a + p.today[k], 0);
   return {
     ...base,
     today: { day, limit: sum('limit'), used: sum('used'), remaining: sum('remaining'), broadcast_limit: sum('broadcast_limit'), broadcast_used: sum('broadcast_used') },
     ip_pools: pools,
+    // Dedicated to an account but no longer in WARMUP_IP_POOLS: that account's mail waits.
+    unconfigured_dedicated_pools: [...owners].filter(([p]) => !w.ipPools.includes(p)).map(([pool, account_id]) => ({ pool, account_id })),
   };
 }

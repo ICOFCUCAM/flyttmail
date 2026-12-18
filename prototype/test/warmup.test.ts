@@ -350,3 +350,91 @@ test('X-Flyttmail-Pool cannot be set by customers', async () => {
   const res = await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: 'x@example.org', subject: 's', text: 't', headers: { 'X-Flyttmail-Pool': 'ip2' } });
   assert.equal(res.status, 422);
 });
+
+// --- Dedicated IPs (plan feature dedicated_ip) ---------------------------------------------------------
+
+import { createAccount } from '../src/auth.ts';
+import { poolsFor } from '../src/services/warmup.ts';
+
+test('dedicated IPs: an account sends only from its own pools, everyone else only from the shared ones', async () => {
+  const pools: { pool?: string; to: string }[] = [];
+  const own: Provider = {
+    name: 'smtp',
+    deliver: async (m) => {
+      pools.push({ pool: m.ipPool, to: m.envelope.to[0] });
+      return { provider: 'smtp', final: false, messageId: 'q', results: m.envelope.to.map((r) => ({ recipient: r, outcome: 'accepted' as const })) };
+    },
+  };
+  const t = await setup({ plan: 'enterprise', providers: [own], config: { warmup: { ...pooled, ipPools: ['ip1', 'ip2', 'ip3'] } } });
+  const admin = (method: string, url: string, payload?: object) =>
+    t.app.inject({ method: method as 'GET', url, payload, headers: { authorization: 'Bearer admin-secret' } });
+  const assigned = await admin('PUT', '/admin/ip-pools/ip2', { account_id: t.account.id });
+  assert.equal(assigned.statusCode, 200);
+  assert.deepEqual(assigned.json(), { pool: 'ip2', dedicated_to: t.account.id });
+
+  const other = createAccount(t.db, 'Other AB', 'business');
+  assert.deepEqual(poolsFor(t.db, t.config.warmup, t.account.id), ['ip2']);
+  assert.deepEqual(poolsFor(t.db, t.config.warmup, other.account.id), ['ip1', 'ip3']);
+
+  await t.verifiedDomain();
+  for (const tag of ['a', 'b']) await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(40, tag), subject: 's', text: 't' });
+  // The other account (its own verified domain) sends through the shared pools only.
+  const d = (await t.call('POST', '/v1/domains', { name: 'other.test' }, other.api_key.token)).body;
+  for (const r of d.records) if (r.type === 'TXT') t.dns.txt.set(r.name, [...(t.dns.txt.get(r.name) ?? []), r.value]);
+  await t.call('POST', `/v1/domains/${d.id}/verify`, {}, other.api_key.token);
+  for (const tag of ['x', 'y']) await t.call('POST', '/v1/emails', { from: 'hi@other.test', to: recipients(40, tag), subject: 's', text: 't' }, other.api_key.token);
+  await t.work();
+  const by = (tag: string) => pools.filter((p) => p.to.startsWith(tag)).map((p) => p.pool);
+  assert.deepEqual([...by('a'), ...by('b')], ['ip2', 'ip2'], 'the dedicated account: its own IP, even with ip1 and ip3 empty');
+  assert.deepEqual([...by('x'), ...by('y')], ['ip1', 'ip3'], 'everyone else: the shared IPs, never ip2');
+
+  // ip2 is full (80 of 100): the dedicated account's next 40 wait rather than use a shared IP.
+  const held = (await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(40, 'c'), subject: 's', text: 't' })).body.id;
+  await t.work();
+  assert.equal(by('c').length, 0);
+  assert.equal((t.db.prepare('SELECT status FROM emails WHERE id = ?').get(held) as { status: string }).status, 'queued');
+
+  const status = (await admin('GET', '/admin/warmup')).json();
+  assert.deepEqual([status.ip_pools.ip2.dedicated_to, status.ip_pools.ip1.dedicated_to], [t.account.id, null]);
+  const list = (await admin('GET', '/admin/ip-pools')).json();
+  assert.deepEqual(list.data.map((p: { pool: string; account_name: string | null }) => [p.pool, p.account_name]), [['ip1', null], ['ip2', 'Test AB'], ['ip3', null]]);
+});
+
+test('dedicated IPs: the admin rules', async () => {
+  const t = await setup({ plan: 'enterprise', config: { warmup: { ...pooled } } });
+  const admin = (method: string, url: string, payload?: object) =>
+    t.app.inject({ method: method as 'GET', url, payload, headers: { authorization: 'Bearer admin-secret' } });
+  const business = createAccount(t.db, 'Small AB', 'business');
+  const big = createAccount(t.db, 'Big AB', 'enterprise');
+  assert.equal((await t.app.inject({ method: 'PUT', url: '/admin/ip-pools/ip1', payload: { account_id: t.account.id } })).statusCode, 401);
+  assert.equal((await admin('PUT', '/admin/ip-pools/ip9', { account_id: t.account.id })).statusCode, 404, 'not in WARMUP_IP_POOLS');
+  assert.equal((await admin('PUT', '/admin/ip-pools/ip1', { account_id: business.account.id })).statusCode, 403, 'plan without dedicated_ip');
+  assert.equal((await admin('PUT', '/admin/ip-pools/ip1', { account_id: t.account.id })).statusCode, 200);
+  assert.equal((await admin('PUT', '/admin/ip-pools/ip1', { account_id: t.account.id })).statusCode, 200, 'again: no change');
+  assert.equal((await admin('PUT', '/admin/ip-pools/ip1', { account_id: big.account.id })).statusCode, 409, 'taken');
+  const last = await admin('PUT', '/admin/ip-pools/ip2', { account_id: big.account.id });
+  assert.equal(last.statusCode, 409, 'ip2 is the last shared pool');
+  assert.match(last.body, /last shared/);
+  const downgrade = await admin('PATCH', `/admin/accounts/${t.account.id}`, { plan: 'business' });
+  assert.equal(downgrade.statusCode, 409, 'release the dedicated IP before a plan without it');
+  assert.equal((await admin('DELETE', '/admin/ip-pools/ip1')).statusCode, 200);
+  assert.equal((await admin('DELETE', '/admin/ip-pools/ip1')).statusCode, 404);
+  assert.equal((await admin('PATCH', `/admin/accounts/${t.account.id}`, { plan: 'business' })).statusCode, 200);
+  const events = (t.db.prepare("SELECT type FROM security_events WHERE type LIKE 'account.dedicated_ip%' ORDER BY rowid").all() as { type: string }[]).map((e) => e.type);
+  assert.deepEqual(events, ['account.dedicated_ip_assigned', 'account.dedicated_ip_released']);
+
+  const single = await setup({ plan: 'enterprise', config: { warmup: { ...pooled, ipPools: [] } } });
+  const r = await single.app.inject({ method: 'PUT', url: '/admin/ip-pools/own', payload: { account_id: single.account.id }, headers: { authorization: 'Bearer admin-secret' } });
+  assert.equal(r.statusCode, 409, 'one IP: nothing to dedicate');
+});
+
+test('dedicated IPs: a dedicated pool dropped from WARMUP_IP_POOLS holds that account\'s mail, never falls back to shared', () => {
+  const db = openDatabase(':memory:');
+  const { account } = createAccount(db, 'Big AB', 'enterprise');
+  db.prepare("INSERT INTO ip_pool_accounts (pool, account_id, assigned_at) VALUES ('ip9', ?, '2027-01-01T00:00:00Z')").run(account.id);
+  assert.deepEqual(poolsFor(db, pooled, account.id), []);
+  assert.equal(reserve(db, pooled, 10, false, new Date('2027-01-01T10:00:00Z'), account.id), undefined);
+  assert.deepEqual(poolsFor(db, pooled, 'acc_other'), ['ip1', 'ip2'], 'ip9 is not one of them; the shared pools stay');
+  const s = warmupStatus(db, pooled, new Date('2027-01-01T10:00:00Z')) as { unconfigured_dedicated_pools: unknown[] };
+  assert.deepEqual(s.unconfigured_dedicated_pools, [{ pool: 'ip9', account_id: account.id }]);
+});

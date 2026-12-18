@@ -140,7 +140,7 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
   let groupOf = new Map<string, string>();
   if (capped.size > 0 && providers.some((p) => capped.has(p.name))) {
     groupOf = await classifyDomains(db, recipients.map(domainOf), deps.resolver);
-    reservation = reserve(db, config.warmup, countByGroup(recipients, groupOf), Boolean(email.broadcast_id));
+    reservation = reserve(db, config.warmup, countByGroup(recipients, groupOf), Boolean(email.broadcast_id), new Date(), email.account_id);
     if (!reservation) chain = providers.filter((p) => !capped.has(p.name));
     if (chain.length === 0) {
       holdForWarmup(db, email, recipients);

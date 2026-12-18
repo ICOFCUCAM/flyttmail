@@ -3,11 +3,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppContext } from '../server.ts';
 import { createAccount } from '../auth.ts';
 import { PLANS } from '../config.ts';
-import { ApiError, parseJson, safeEqual } from '../lib/util.ts';
+import { ApiError, now, parseJson, safeEqual } from '../lib/util.ts';
 import { usageFor } from '../services/emails.ts';
 import { securityEvent } from '../services/security.ts';
 import { sign } from '../services/tracking.ts';
-import { warmupStatus } from '../services/warmup.ts';
+import { warmupStatus, dedicatedPools } from '../services/warmup.ts';
 import { platformDkimRecord } from '../services/platform-dkim.ts';
 
 export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
@@ -41,6 +41,9 @@ export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
     const acc = db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as { plan: string; status: string } | undefined;
     if (!acc) throw new ApiError(404, 'not_found', `Account ${id} not found`);
     if (body.plan && !PLANS[body.plan]) throw new ApiError(422, 'validation_error', `Unknown plan ${body.plan}`);
+    if (body.plan && !PLANS[body.plan].features.includes('dedicated_ip') && [...dedicatedPools(db).values()].includes(id)) {
+      throw new ApiError(409, 'dedicated_ip_assigned', `Plan ${body.plan} has no dedicated IPs: release this account's IP pools first (DELETE /admin/ip-pools/:pool)`);
+    }
     if (body.status && !['active', 'suspended'].includes(body.status)) throw new ApiError(422, 'validation_error', 'status must be active or suspended');
     db.prepare('UPDATE accounts SET plan = ?, status = ?, suspended_reason = ? WHERE id = ?').run(
       body.plan ?? acc.plan,
@@ -85,6 +88,57 @@ export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
   app.get('/admin/warmup', async (req) => {
     requireAdmin(req);
     return warmupStatus(db, config.warmup);
+  });
+
+  // Dedicated IPs: which IP pools (WARMUP_IP_POOLS) belong to one account.
+  app.get('/admin/ip-pools', async (req) => {
+    requireAdmin(req);
+    const owners = dedicatedPools(db);
+    const name = (id: string) => (db.prepare('SELECT name FROM accounts WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
+    return {
+      enabled: config.warmup.ipPools.length > 0,
+      data: config.warmup.ipPools.map((pool) => {
+        const owner = owners.get(pool);
+        return { pool, dedicated_to: owner ?? null, account_name: owner ? name(owner) : null };
+      }),
+      unconfigured: [...owners].filter(([p]) => !config.warmup.ipPools.includes(p)).map(([pool, account_id]) => ({ pool, account_id })),
+    };
+  });
+
+  app.put('/admin/ip-pools/:pool', async (req) => {
+    requireAdmin(req);
+    const { pool } = req.params as { pool: string };
+    const { account_id } = (req.body ?? {}) as { account_id?: string };
+    const pools = config.warmup.ipPools;
+    if (pools.length === 0) throw new ApiError(409, 'ip_pools_off', 'Dedicated IPs need several IP pools (WARMUP_IP_POOLS)');
+    if (!pools.includes(pool)) throw new ApiError(404, 'not_found', `IP pool ${pool} is not in WARMUP_IP_POOLS (${pools.join(', ')})`);
+    if (!account_id) throw new ApiError(422, 'validation_error', '`account_id` is required');
+    const acc = db.prepare('SELECT plan FROM accounts WHERE id = ?').get(account_id) as { plan: string } | undefined;
+    if (!acc) throw new ApiError(404, 'not_found', `Account ${account_id} not found`);
+    if (!PLANS[acc.plan]?.features.includes('dedicated_ip')) {
+      throw new ApiError(403, 'feature_not_in_plan', `Plan ${acc.plan} has no dedicated IPs (needs a plan with dedicated_ip)`);
+    }
+    const owners = dedicatedPools(db);
+    const owner = owners.get(pool);
+    if (owner && owner !== account_id) throw new ApiError(409, 'pool_taken', `IP pool ${pool} is dedicated to ${owner}`);
+    if (!owner && pools.filter((p) => !owners.has(p) && p !== pool).length === 0) {
+      throw new ApiError(409, 'last_shared_pool', `IP pool ${pool} is the last shared one: every other account's mail would have no IP`);
+    }
+    if (!owner) {
+      db.prepare('INSERT INTO ip_pool_accounts (pool, account_id, assigned_at) VALUES (?,?,?)').run(pool, account_id, now());
+      securityEvent(db, account_id, 'account.dedicated_ip_assigned', 'info', { pool, by: 'admin' });
+    }
+    return { pool, dedicated_to: account_id };
+  });
+
+  app.delete('/admin/ip-pools/:pool', async (req) => {
+    requireAdmin(req);
+    const { pool } = req.params as { pool: string };
+    const owner = dedicatedPools(db).get(pool);
+    if (!owner) throw new ApiError(404, 'not_found', `IP pool ${pool} is not dedicated to any account`);
+    db.prepare('DELETE FROM ip_pool_accounts WHERE pool = ?').run(pool);
+    securityEvent(db, owner, 'account.dedicated_ip_released', 'info', { pool, by: 'admin' });
+    return { pool, dedicated_to: null };
   });
 
   app.get('/admin/feedback-url', async (req) => {

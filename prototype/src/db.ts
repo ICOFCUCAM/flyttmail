@@ -255,6 +255,14 @@ CREATE TABLE IF NOT EXISTS warmup_days (
   PRIMARY KEY (pool, day)
 );
 
+-- Dedicated IPs: an IP pool (WARMUP_IP_POOLS) that only this account sends from (services/warmup.ts).
+CREATE TABLE IF NOT EXISTS ip_pool_accounts (
+  pool TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  assigned_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ip_pool_accounts_account ON ip_pool_accounts(account_id);
+
 -- Mailbox provider of recipient domains found from MX records (services/mailbox-providers.ts).
 CREATE TABLE IF NOT EXISTS mailbox_providers (
   domain TEXT PRIMARY KEY,

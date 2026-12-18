@@ -55,7 +55,7 @@ npm test
 | `PUBLIC_URL` | `http://localhost:3000` | Base for tracking and unsubscribe links |
 | `HELO_HOSTNAME`, `SPF_INCLUDE`, `BOUNCE_MX_HOST` | `*.flyttmail.local` | Platform DNS identity |
 | `SIGNING_SECRET` | dev value | Signs links; required in production |
-| `ADMIN_TOKEN` | — | Enables `/admin/*` |
+| `ADMIN_TOKEN` | — | Enables `/admin/*` (including `/admin/ip-pools` for dedicated IPs: [MTA README](../infrastructure/mta/README.md#dedicated-ips)) |
 | `OPALAVA_WEBHOOK_URL`, `OPALAVA_SECRET` | — | Security event forwarding |
 | `BLOCKED_LINK_DOMAINS` | — | Comma-separated link blocklist |
 | `ROLE` | `all` | `api`, `worker` or `all` |

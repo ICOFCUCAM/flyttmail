@@ -172,7 +172,7 @@ Plan: [§8.6](./EXECUTION_PLAN.md).
 | 5.1 | 21–24 | Dedicated outbound MTA layer, initially Postfix, | — | `A-08`, `I-04` | Claude | Blocked (onboarding) | — |
 | 5.2 | 21–24 | Dedicated sending IP management (pools, per-IP transports), IP warm-up controls, rate limiting by recipient provider, reputation monitoring, abuse containment (tenant quarantine to an isolated pool), per §3.7 | 5.1 | — | Claude | Waiting (WPs) | — |
 | 5.3 | 21–24 | Inbound Email Engine (§2.6) | 5.1 | `D-17`, `N-05` | Claude | Blocked (onboarding) | — |
-| 5.4 | 21–24 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | — | `B-04`, `B-06`, `C-06` | Claude | Blocked (onboarding) | — |
+| 5.4 | 21–24 | Private enterprise: dedicated IPs, private deployments via DeployPro under the customer's own domains, custom sending capacity, SSO, team roles, audit log, SLAs | — | `B-04`, `B-06`, `C-06` | Claude | Blocked (onboarding) | 2026-12-18, done ahead of the stage: dedicated IPs in the prototype. An operator dedicates an IP pool to an Enterprise account (`/admin/ip-pools`); that account sends only from its own pools and others never do; no spill-over when full. Prototype 59/59. The rest of 5.4 is still blocked |
 | 5.5 | 21–24 | Gradual volume migration SES → own MTA by tenant and message type, gated by the ADR-001 criteria | 5.1, 5.2, 5.3 | — | Claude | Waiting (WPs) | — |
 
 ## Stage 6 — Advanced capabilities (not scheduled)
@@ -194,6 +194,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | WP 5.4 (part, ahead of Stage 5): dedicated IPs for one account, built on the IP pools. Prototype 59/59. |
 | 2026-12-18 | WP 0.3 In progress: CI on GitHub Actions (tests with PostgreSQL and OpenBao, no skips; MTA e2e; staging image). AC-1.06 now has CI evidence. Stage 1 blocked count corrected to 6. |
 | 2026-12-18 | WP 1.5: per-IP warm-up pools; the app picks the IP, the MTA sends from it. Prototype 56/56, MTA e2e 28/28. |
 | 2026-12-18 | WP 1.5: separate warm-up limits per mailbox provider (Gmail, Microsoft, Yahoo); prototype 50/50. |
