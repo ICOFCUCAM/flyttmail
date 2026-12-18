@@ -28,6 +28,29 @@ Tenant isolation is the database's job: every tenant request runs in a transacti
 `flyttmail.organization_id` set (`withTenant`), so row-level security hides other organizations' rows. Another
 organization's key is `404`, never `403`. Key lookup goes through the security-definer function `authenticate_api_key()`, which returns only the key's own organization. Only the operator routes use `flyttmail_service`, because creating an organization is something RLS cannot allow.
 
+## Sending domains (WP 1.2)
+
+Contract operations `createDomain`, `listDomains`, `getDomain`, `updateDomain`, `deleteDomain` and `verifyDomain`,
+ported from the prototype's `routes/platform.ts`. The records and the check are in
+[`packages/domains`](../../packages/domains/README.md), shared with the scheduler's re-check.
+
+| Operation | Behaviour |
+|-----------|-----------|
+| `POST /v1/domains` | `{name, return_path_subdomain?}` → `201` with the records to publish (DKIM, SPF and the bounce MX on `<return_path_subdomain>.<name>`, optional DMARC), all `pending`. The name is lower-cased, IDNs become punycode; `localhost`, `.local`, `.internal`, `.test`, `.invalid`, IP addresses and one-label names are `422`. A new 2048-bit DKIM key is generated; its private key goes to the secret store (`DKIM_SECRET_PREFIX/<organization>/<domain>/<selector>-<random>`) and only the reference is kept. The plan's domain allowance (`403 domain_limit`); a name the organization already has (`409 already_exists`, also for two requests at once); without a secret store `503`. A full-access key only |
+| `GET /v1/domains`, `GET /v1/domains/{id}` | Newest first, `limit`/`after`/`before`; each with its records and their last status |
+| `PATCH /v1/domains/{id}` | `open_tracking`, `click_tracking` (stored; tracking itself comes with WP 3.x) |
+| `POST /v1/domains/{id}/verify` | Checks the records now (each lookup 3 s, 2 tries) and returns the domain after the check. Rules in the package README: all required records → `verified`; a missing one → `failed` (for a verified domain: `domain.dns_changed` security event, and sending stops); DNS not answering decides nothing (a verified domain keeps sending) |
+| `DELETE /v1/domains/{id}` | The domain disappears from the API, sends from it are refused (`domain_not_found`), mail from it not yet handed over is failed (`domain_deleted`), its DKIM key is removed from the store, and a `domain.deleted` security event (warning) is written. The row stays, so emails sent from it keep their history; the name can be added again (with a new key) |
+
+- **Sending** needs a `verified` domain (`403 domain_not_verified`, as before). The delivery worker checks again before
+  it signs: mail accepted before a domain lost its records or was deleted is failed with `domain_not_verified` or
+  `domain_deleted`, not sent.
+- **Re-check.** The scheduler checks every domain again: verified ones every 24 hours, new ones hourly for three days,
+  any whose DNS did not answer after an hour.
+- **Webhooks.** A check that changes a domain's standing is sent to endpoints subscribed to `domain.verified`,
+  `domain.failed` or `domain.dns_changed`; `data` is the domain and each record's status.
+- **Several organizations** may add the same name; each must prove it in DNS with its own key.
+
 ## The send API (WP 1.3)
 
 | Operation | Behaviour |
@@ -135,7 +158,11 @@ DATABASE_URL=postgres://flyttmail_app_login@db/flyttmail DATABASE_SERVICE_URL=po
 | `NODE_ENV` | no | `production` issues `fm_live_` keys; anything else `fm_test_` |
 | `CONTENT_DIR` | no | Where bodies and attachments are written; default `data/content`. Must be private to the API |
 | `BLOCKED_LINK_DOMAINS` | no | Comma-separated domains whose links fail screening |
-| `OPENBAO_ADDR`, `OPENBAO_ROLE_ID`, `OPENBAO_SECRET_ID` (`OPENBAO_KV_MOUNT`, `OPENBAO_TRANSIT_MOUNT`) | for webhooks | The secret store the webhook signing secrets are written to; the webhook worker reads the same store. Or `LOCAL_SECRETS_FILE` and `LOCAL_SECRETS_KEY` for a self-hosted install. Without either, creating an endpoint or rotating a secret answers `503` |
+| `OPENBAO_ADDR`, `OPENBAO_ROLE_ID`, `OPENBAO_SECRET_ID` (`OPENBAO_KV_MOUNT`, `OPENBAO_TRANSIT_MOUNT`) | for webhooks and domains | The secret store the webhook signing secrets and DKIM private keys are written to; the webhook worker reads the same store. Or `LOCAL_SECRETS_FILE` and `LOCAL_SECRETS_KEY` for a self-hosted install. Without either, creating an endpoint or rotating a secret answers `503` |
+| `SPF_INCLUDE` | in production | The SPF mechanism customers' records include, e.g. `include:_spf.mail.flyttmail.com` (register `N-02`). Outside production `include:_spf.flyttmail.local` |
+| `BOUNCE_MX_HOST` | in production | Where customers' return-path MX points: the MTA that takes bounces, e.g. `mta1.mail.flyttmail.com`. Outside production `feedback.flyttmail.local` |
+| `DKIM_SECRET_PREFIX` | no | Where DKIM private keys go; default `openbao:flyttmail/prod/dkim` (`…/dev/…` outside production) with OpenBao, `local:dkim` with the local store. The delivery worker reads the same store |
+| `DNS_TIMEOUT_MS` | no | Per DNS lookup of a domain check; default 3000 (2 tries) |
 | `WEBHOOK_SECRET_PREFIX` | no | Where in the store; default `openbao:flyttmail/prod/webhooks` (`…/dev/…` outside production) with OpenBao, `local:webhooks` with the local store |
 
 Secrets come from the environment only; in production from OpenBao (WP 0.4). Never commit them.
@@ -152,7 +179,7 @@ delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN
 skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-92 tests in six suites.
+101 tests in seven suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -196,6 +223,26 @@ contract (`packages/api-contracts`).
   out, `delivery_uncertain` not reconciled, complaints about unsent mail, no audit row, hard bounces suppressed for
   one stream only, no token check, an outage acknowledged as processed, no size limit, case-sensitive ids, and an
   `X-Flyttmail-Id` that is not a UUID trusted.
+- `domains.test.ts` (WP 1.2, 9 tests): the records and the DKIM key (the private key in the secret store only, its
+  public half the one published), list, get and paging; validation, duplicates (also two at once), another
+  organization adding the same name, the plan limit, sending keys, other tenants and no secret store; verification
+  from nothing published to verified, then a send signed with the stored key and checked by mailauth against the
+  published record, on the return path the SPF and MX records are for; DKIM with another key, two SPF records, SPF
+  without the include, the bounce MX elsewhere, and DNS timeouts (a verified domain keeps sending); records removed
+  from a verified domain (`dns_changed`, the security event, sends refused, queued mail failed); domain webhooks once
+  per change, also for two checks at once, in the contract's payload; checks waiting on a locked domain announcing
+  once, and one live domain per name in the database; the scheduler (concurrent runs, not-due and deleted domains);
+  tracking settings; and deletion (hidden, key removed, sends and queued mail stopped, history kept, restricted keys
+  refused, the name added again). Mutation checks, together with the package's tests (36): 33 caught; the other 3
+  are equivalent (the scheduler's claim waiting instead of skipping a locked row, which is still correct; a deleted
+  domain's `next_check_at` is already NULL; the unique index answers a duplicate the pre-check misses). Caught:
+  reserved, one-label and numeric names allowed, SPF on the domain itself, the return path optional, two SPF records
+  or a substring include accepted, any DKIM key accepted, timeouts as missing, absent records as unknown, the MX host
+  not compared, optional records required, no `dns_changed`, a timeout unverifying, no row lock, `verified_at` reset,
+  no 24-hour re-check, no security event, unanswered records overwritten, not-due domains checked, no plan limit, the
+  DKIM key kept on delete, deleted domains listed, visible or sending (API and worker), unverified domains sending from
+  the worker, keys restricted to a deleted domain, repeated `domain.verified` or `domain.failed`, domain webhooks
+  ignoring the subscription, no unique index, and record values in the payload.
 - `webhooks.test.ts` (WP 2.3, 16 tests): endpoints conforming to the contract (the secret shown once, in the secret
   store and not the database, removed with the endpoint); URL and event validation (`http`, `localhost`, private,
   link-local and metadata addresses, `.internal`, dotless hosts, credentials, unknown and repeated events), the plan

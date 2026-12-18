@@ -14,6 +14,7 @@
   "dependencies": {
     "@flyttmail/content-store": "*",
     "@flyttmail/database": "*",
+    "@flyttmail/domains": "*",
     "@flyttmail/shared-security": "*",
     "@flyttmail/warmup": "*",
     "@flyttmail/webhook-worker": "*",

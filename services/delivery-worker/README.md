@@ -19,7 +19,9 @@ A job names a message (`{message_id, organization_id}`); everything else is read
    message stays queued. A closed organization's mail fails.
 2. **Prepare.** The domain, the waiting recipients, suppressions (first attempt only; a suppression for another
    stream does not apply), the content document and attachments from the content store, and the DKIM keys through
-   the secret store (`*_ref` columns, WP 0.4). Missing content or domain: the message fails with a dead letter. Any
+   the secret store (`*_ref` columns, WP 0.4). Missing content or domain: the message fails with a dead letter. A
+   domain that was deleted or is no longer `verified` (its records were removed, WP 1.2): the message fails with the
+   reason `domain_deleted` or `domain_not_verified`, without a dead letter, and nothing is sent. Any
    other error (database, secret store) puts the message back as it was and BullMQ retries the job.
 3. **Build** (`message.ts`). RFC 5322 with CRLF, `Message-ID: <id@domain>`, `X-Flyttmail-Id`,
    `Feedback-ID: <campaign|tx>:<org>:flyttmail`; Bcc only in the envelope, never a header. Signed with the

@@ -71,8 +71,10 @@ whole message: scheduled, canceled, an uncertain hand-over, a redacted complaint
 | `accepted`, `queued` | Not announced (internal steps) |
 | `unsubscribed` | Not announced here; `contact.unsubscribed` comes with contacts (WP 3.x) |
 
-`domain.*` events can be subscribed to (the contract lists them) and are sent once domain verification records them as
-events (WP 1.2 on the new stack).
+`domain.verified`, `domain.failed` and `domain.dns_changed` come from domain checks (WP 1.2, migration 0007): a check
+that changes a domain's standing creates the deliveries in its transaction, as for email events. `data` is the domain
+(`object: "domain"`, `id`, `name`, `status`, each record's `purpose`, `type`, `name` and `status`, `created_at`,
+`verified_at`, `last_checked_at`); the record values are not repeated.
 
 ## Run
 

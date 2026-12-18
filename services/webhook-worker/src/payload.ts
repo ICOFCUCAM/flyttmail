@@ -68,6 +68,7 @@ function details(type: string, d: Json): Json {
  * hand-over) or about a recipient nobody can name (a redacted complaint); `to` lists the To addresses (never Bcc).
  */
 export async function buildPayload(db: pg.Pool | pg.PoolClient, organizationId: string, eventId: string, eventType: string): Promise<Json | undefined> {
+  if (eventType.startsWith('domain.')) return domainPayload(db, organizationId, eventId, eventType);
   const e = (
     await db.query<Row>(
       `SELECT ev.id, ev.type, ev.occurred_at, ev.data, r.email AS recipient, m.id AS email_id, m.from_address, m.subject, m.stream, m.tags,
@@ -98,6 +99,38 @@ export async function buildPayload(db: pg.Pool | pg.PoolClient, organizationId: 
       stream: e.stream,
       tags: Array.isArray(e.tags) ? e.tags : [],
       ...details(e.type, e.data ?? {}),
+    },
+  };
+}
+
+/**
+ * A domain event (migration 0007: a check that changed the domain's standing): `data` is the domain as that check
+ * left it, with each record's status. The DNS values themselves are not repeated (the API lists them).
+ */
+async function domainPayload(db: pg.Pool | pg.PoolClient, organizationId: string, eventId: string, eventType: string): Promise<Json | undefined> {
+  const v = (
+    await db.query<{ id: string; checked_at: Date; details: { status: string; records: { purpose: string; type: string; name: string; status: string }[] }; domain_id: string; domain_name: string; created_at: Date; verified_at: Date | null }>(
+      `SELECT v.id, v.checked_at, v.details, d.id AS domain_id, d.domain_name, d.created_at, d.verified_at
+       FROM flyttmail.domain_verifications v JOIN flyttmail.domains d ON d.id = v.domain_id AND d.organization_id = v.organization_id
+       WHERE v.id = $1 AND v.organization_id = $2`,
+      [eventId, organizationId],
+    )
+  ).rows[0];
+  if (!v) return undefined;
+  return {
+    object: 'event',
+    id: v.id,
+    type: eventType,
+    created_at: v.checked_at.toISOString(),
+    data: {
+      object: 'domain',
+      id: v.domain_id,
+      name: v.domain_name,
+      status: v.details.status,
+      records: v.details.records.map((r) => ({ purpose: r.purpose, type: r.type, name: r.name, status: r.status })),
+      created_at: v.created_at.toISOString(),
+      verified_at: eventType === 'domain.verified' ? (v.verified_at?.toISOString() ?? v.checked_at.toISOString()) : null,
+      last_checked_at: v.checked_at.toISOString(),
     },
   };
 }

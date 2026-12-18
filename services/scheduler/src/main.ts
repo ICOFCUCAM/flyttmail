@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { Queue } from 'bullmq';
+import { checkDueDomains, systemResolver } from '@flyttmail/domains';
 import { redisOptions, sendQueue, STREAMS, type SendJob } from '@flyttmail/queues';
 import { sweepAbandoned, tick, type SendQueues } from './index.ts';
 
@@ -14,9 +15,13 @@ const connection = redisOptions(required('REDIS_URL'));
 const queues: SendQueues = new Map(STREAMS.map((s) => [s, new Queue<SendJob>(sendQueue(s), { connection })]));
 const pollMs = Number(env.POLL_MS ?? 1000);
 const abandonedAfter = Number(env.ABANDONED_AFTER_SECONDS ?? 900);
+// Sending domains due a DNS check (WP 1.2): verified ones every 24 hours, new or unanswered ones hourly.
+const domainCheckMs = Number(env.DOMAIN_CHECK_MS ?? 60_000);
+const resolver = systemResolver(Number(env.DNS_TIMEOUT_MS ?? 3000));
 
 let stopping = false;
 let lastSweep = 0;
+let lastDomainCheck = 0;
 async function loop() {
   while (!stopping) {
     try {
@@ -25,6 +30,10 @@ async function loop() {
         lastSweep = Date.now();
         const lost = await sweepAbandoned(pool, abandonedAfter);
         if (lost > 0) console.warn(`${lost} message(s) left mid-send are now delivery_uncertain`);
+      }
+      if (Date.now() - lastDomainCheck > domainCheckMs) {
+        lastDomainCheck = Date.now();
+        await checkDueDomains(pool, resolver);
       }
     } catch (err) {
       console.error(`scheduler pass failed: ${(err as Error).message}`);

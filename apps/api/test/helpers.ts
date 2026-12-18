@@ -10,6 +10,39 @@ import { CONTRACTS, formatErrors, jsonContent, loadContract, type Contract } fro
 import { createApp } from '../src/app.ts';
 import type { ApiConfig } from '../src/config.ts';
 
+/**
+ * DNS for the tests: TXT and MX answers per name; a name may instead fail with a resolver error code (ETIMEOUT,
+ * ESERVFAIL…). Unknown names answer ENOTFOUND, as a real resolver does.
+ */
+export class FakeDns {
+  txt = new Map<string, string[][]>();
+  mx = new Map<string, { exchange: string; priority: number }[]>();
+  errors = new Map<string, string>();
+  lookups = 0;
+  private answer<T>(table: Map<string, T>, name: string): T {
+    this.lookups++;
+    const code = this.errors.get(name);
+    if (code) throw Object.assign(new Error(code), { code });
+    const v = table.get(name);
+    if (v === undefined) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    return v;
+  }
+  resolveTxt = async (name: string) => this.answer(this.txt, name);
+  resolveMx = async (name: string) => this.answer(this.mx, name);
+  /** Publishes a domain's records as the API lists them (as a customer following the instructions would). */
+  publish(records: { type: string; name: string; value: string; priority?: number }[]) {
+    for (const r of records) {
+      if (r.type === 'MX') this.mx.set(r.name, [{ exchange: r.value, priority: r.priority ?? 10 }]);
+      else this.txt.set(r.name, [...(this.txt.get(r.name) ?? []), [r.value]]);
+    }
+  }
+  clear() {
+    this.txt.clear();
+    this.mx.clear();
+    this.errors.clear();
+  }
+}
+
 /** Without a PostgreSQL superuser URL these tests cannot run; they say so (and CI fails on the skip). */
 export const skip = adminUrl ? false : 'DATABASE_ADMIN_URL not set: the API is NOT verified in this run';
 
@@ -23,6 +56,8 @@ export interface Api {
   contentDir: string;
   /** The secret store the API writes webhook signing secrets to (a throwaway local store). */
   secrets: SecretResolver;
+  /** The DNS the API's domain checks see. */
+  dns: FakeDns;
   call(method: string, url: string, opts?: { token?: string; body?: unknown; raw?: string; headers?: Record<string, string> }): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   admin(method: string, url: string, body?: unknown): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   /** A new organization on a plan, with its first full-access key. */
@@ -36,6 +71,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
   const harness = await createHarness({ appPoolSize: 5 });
   const contentDir = await mkdtemp(join(tmpdir(), 'fm-content-'));
   const secretsDir = await mkdtemp(join(tmpdir(), 'fm-secrets-'));
+  const dns = new FakeDns();
   const secrets = new SecretResolver([new LocalSecretStore({ file: join(secretsDir, 'secrets.json'), masterKeys: { k1: randomBytes(32) }, currentKeyId: 'k1' })]);
   // The same pools as production: login roles that switch to flyttmail_app / flyttmail_service.
   const config: ApiConfig = {
@@ -53,6 +89,9 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
     blockedLinkDomains: ['blocked.example'],
     secrets,
     webhookSecretPrefix: 'local:webhooks',
+    dkimSecretPrefix: 'local:dkim',
+    dns: { spfInclude: 'include:_spf.mail.flyttmail.test', bounceMxHost: 'mta1.mail.flyttmail.test' },
+    resolver: dns,
     ...overrides,
   };
   const app = await createApp(config).catch(async (err) => {
@@ -81,6 +120,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
     contract,
     contentDir,
     secrets,
+    dns,
     call,
     admin,
     async org(plan = 'business', name = 'Acme') {

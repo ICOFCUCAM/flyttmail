@@ -124,7 +124,7 @@ export class EmailsService {
       const domains = new Map(
         (
           await c.query<{ id: string; domain_name: string; verification_status: string }>(
-            'SELECT id, domain_name, verification_status FROM domains WHERE domain_name = ANY($1)',
+            'SELECT id, domain_name, verification_status FROM domains WHERE domain_name = ANY($1) AND deleted_at IS NULL',
             [names],
           )
         ).rows.map((d) => [d.domain_name, d]),

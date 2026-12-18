@@ -26,3 +26,9 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   stored event type to the contract's webhook type, and a trigger on `email_events` creates the deliveries in the
   event's transaction (architecture DD-15). Both tables keep the forced RLS of 0001; the trigger runs with the
   inserting role's rights, so under RLS it sees only the event's organization.
+- `0007_domains.sql` (WP 1.2): `domains` gains tracking settings, `last_checked_at`, `next_check_at` (the scheduler's
+  re-check) and `deleted_at` (a deleted domain keeps its row for the history of its messages; one live domain of a
+  name per organization, so it can be added again), and checks on the name and return-path label; `dns_records`
+  gains `priority` (MX only) and `required`, one row per purpose and name; `domain_verifications` gains the status
+  before each check, and a trigger announces a check that changes the domain's standing to webhooks
+  (`domain.verified`, `domain.failed`, `domain.dns_changed`).

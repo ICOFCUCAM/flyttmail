@@ -313,8 +313,8 @@ async function prepare(deps: DeliveryDeps, job: SendJob, m: Claimed) {
   const id = job.message_id;
   const { pool } = deps;
   const domain = (
-    await pool.query<{ domain_name: string; dkim_selector: string; dkim_private_key_ref: string; return_path_subdomain: string }>(
-      'SELECT domain_name, dkim_selector, dkim_private_key_ref, return_path_subdomain FROM flyttmail.domains WHERE id = $1 AND organization_id = $2',
+    await pool.query<{ domain_name: string; dkim_selector: string; dkim_private_key_ref: string; return_path_subdomain: string; verification_status: string; deleted: boolean }>(
+      'SELECT domain_name, dkim_selector, dkim_private_key_ref, return_path_subdomain, verification_status, deleted_at IS NOT NULL AS deleted FROM flyttmail.domains WHERE id = $1 AND organization_id = $2',
       [m.domainId, org],
     )
   ).rows[0];
@@ -349,6 +349,10 @@ async function prepare(deps: DeliveryDeps, job: SendJob, m: Claimed) {
   if (!domain || !raw) {
     return { kind: 'done' as const, outcome: await failMessage(pool, job, !domain ? 'domain_missing' : 'content_missing', `cannot build the message: ${!domain ? 'its domain is gone' : 'its content is gone'}`) };
   }
+  // Sending from a domain stops when it is deleted or loses its verification (contract verifyDomain; WP 1.2): mail
+  // accepted before is failed, not sent unsigned or from records the owner took away. Not a dead letter: expected.
+  if (domain.deleted) return { kind: 'done' as const, outcome: await failMessage(pool, job, 'domain_deleted', null) };
+  if (domain.verification_status !== 'verified') return { kind: 'done' as const, outcome: await failMessage(pool, job, 'domain_not_verified', null) };
   const doc = JSON.parse(raw.toString('utf8')) as ContentDoc;
   const attachments: Buffer[] = [];
   for (const a of doc.attachments) {

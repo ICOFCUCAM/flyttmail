@@ -1,9 +1,10 @@
 // API settings from the environment. Secrets (database passwords, ADMIN_TOKEN) come from the secret store
 // (D-06) through the deployment's environment; they are never written to the repository.
 import { LocalSecretStore, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
+import { systemResolver, type DnsResolver, type DnsSettings } from '@flyttmail/domains';
 import { loadWarmupSettings, type WarmupSettings } from '@flyttmail/warmup';
 
-/** What the API does with the secret store: keep webhook signing secrets (S-09); it never reads them back. */
+/** What the API does with the secret store: keep webhook signing secrets and DKIM private keys (S-09); it never reads them back. */
 export interface SecretWriter {
   put(reference: string, value: Record<string, string>): Promise<void>;
   delete(reference: string): Promise<void>;
@@ -35,6 +36,12 @@ export interface ApiConfig {
   secrets?: SecretWriter;
   /** Where signing secrets go: `<scheme>:<path>`, e.g. openbao:flyttmail/prod/webhooks (WEBHOOK_SECRET_PREFIX). */
   webhookSecretPrefix: string;
+  /** Where DKIM private keys go (DKIM_SECRET_PREFIX); the delivery worker reads them from the same store. */
+  dkimSecretPrefix: string;
+  /** What customers' records point at: SPF_INCLUDE and BOUNCE_MX_HOST (register N-02; required in production). */
+  dns: DnsSettings;
+  /** The resolver domain checks use (tests replace it). */
+  resolver: DnsResolver;
 }
 
 /** The secret store from OPENBAO_* (managed) or LOCAL_SECRETS_* (self-hosted), as the workers build it. */
@@ -77,10 +84,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     warmup: loadWarmupSettings(env),
     secrets: secretStore(env, required),
     webhookSecretPrefix: env.WEBHOOK_SECRET_PREFIX || (env.OPENBAO_ADDR ? `openbao:flyttmail/${production ? 'prod' : 'dev'}/webhooks` : 'local:webhooks'),
+    dkimSecretPrefix: env.DKIM_SECRET_PREFIX || (env.OPENBAO_ADDR ? `openbao:flyttmail/${production ? 'prod' : 'dev'}/dkim` : 'local:dkim'),
+    dns: {
+      spfInclude: env.SPF_INCLUDE || (production ? required('SPF_INCLUDE') : 'include:_spf.flyttmail.local'),
+      bounceMxHost: (env.BOUNCE_MX_HOST || (production ? required('BOUNCE_MX_HOST') : 'feedback.flyttmail.local')).toLowerCase().replace(/\.$/, ''),
+    },
+    resolver: systemResolver(Number(env.DNS_TIMEOUT_MS ?? 3000)),
     blockedLinkDomains: (env.BLOCKED_LINK_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean),
   };
   if (config.adminToken && config.adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   if (!/^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._/-]*[a-z0-9]$/i.test(config.webhookSecretPrefix)) throw new Error('WEBHOOK_SECRET_PREFIX must look like openbao:flyttmail/prod/webhooks');
+  if (!/^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._/-]*[a-z0-9]$/i.test(config.dkimSecretPrefix)) throw new Error('DKIM_SECRET_PREFIX must look like openbao:flyttmail/prod/dkim');
+  if (!/^include:[a-z0-9_]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9])?)+$/i.test(config.dns.spfInclude)) throw new Error('SPF_INCLUDE must look like include:_spf.mail.example.com');
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(config.dns.bounceMxHost)) throw new Error('BOUNCE_MX_HOST must be a host name');
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535) throw new Error('PORT must be a port number');
   for (const role of [config.databaseAppRole, config.databaseServiceRole]) {
     if (role && !/^[a-z_][a-z0-9_]*$/.test(role)) throw new Error(`Database role "${role}" is not a plain role name`);

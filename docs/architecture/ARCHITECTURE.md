@@ -1,12 +1,13 @@
 # FlyttMail — Architecture Specification
 
-> **Status:** v1.5. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
+> **Status:** v1.6. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
 > are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
 > DD-10). v1.2 (2026-12-18, WPs 1.5, 1.9) records how the relay, scheduler and delivery worker were built (§4,
 > DD-11, DD-12); the approved design is unchanged. v1.3 (2026-12-18, WPs 1.5, 5.4 part) adds warm-up and IP pools to
 > the worker (§4, DD-13). v1.4 (2026-12-18, WP 1.5) adds bounce and complaint ingestion in the inbound worker (§4,
 > DD-14). v1.5 (2026-12-18, WP 2.3) records how webhooks were built: deliveries are PostgreSQL rows created with the
-> event, not jobs on the `webhooks` queue (§3, §4, DD-15).
+> event, not jobs on the `webhooks` queue (§3, §4, DD-15). v1.6 (2026-12-18, WP 1.2) records how sending domains were
+> built (§4, DD-16).
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -138,6 +139,14 @@ address: the host is resolved once, every address must be public, and the connec
 10 s). Retries: 8 attempts, full jitter on caps from 5 s to 10 h. A failure of the secret store or the database is not
 counted as an attempt. A result is recorded only if the delivery was not replayed meanwhile (DD-15).
 
+**As built (v1.6, WP 1.2):** sending domains ([`packages/domains`](../../packages/domains/README.md), migration
+0007). The API generates the DKIM key and writes the private key to the secret store; the records (DKIM, SPF and the
+bounce MX on the VERP return-path subdomain, optional DMARC) are rows in `dns_records`. A check asks DNS outside any
+transaction and writes the result with the domain row locked: record statuses, the domain's status, the next check,
+and a `domain_verifications` row whose trigger announces a change of standing to webhooks. The scheduler re-checks
+due domains with `SKIP LOCKED`. The delivery worker refuses mail from a deleted or no-longer-verified domain before it
+signs (DD-16).
+
 ## 5. Data and tenancy
 
 Schema: plan §3.8, implemented in `database/migrations/0001_initial_schema.sql` (49 tables in schema `flyttmail`).
@@ -220,6 +229,7 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-13 | Warm-up limits are rows per (pool, mailbox group, UTC day), reserved for the whole email before sending and locked in (pool, mailbox_group) order; the pool is named to the MTA by an unsigned `X-Flyttmail-Pool` header put in front of the signed message, only for warm-up transports, and removed by the MTA | Concurrent workers cannot exceed a limit or deadlock; an email is never split across IPs; the DKIM signatures stay valid because the header is outside them and never reaches the recipient |
 | DD-14 | A report from the MTA changes only mail that was handed over; a delay report records an event but never makes the message `deferred`; a report about a `delivery_uncertain` message counts as evidence that it was sent; a complaint is final for its recipient | A `deferred` message without a retry row could be claimed and sent twice (DD-12); the MTA, not the worker, retries after a delay; uncertain mail is reconciled from evidence instead of being resent; a later delivery report cannot hide a complaint |
 | DD-15 | Webhook deliveries are PostgreSQL rows created by a trigger in the event's transaction and claimed by the worker with `SKIP LOCKED` as a lease, instead of jobs on the `webhooks` BullMQ queue; the body is stored as text on the first attempt; the request goes only to the address that was resolved and checked | No event can commit without its deliveries, or be announced and then rolled back, and losing Redis loses none (as DD-11); the delivery row is already the delivery log the API shows; retries and replays sign the same bytes (`jsonb` would reorder keys); a DNS answer that changes between the check and the connection (rebinding) cannot reach an internal address. Costs one polling pass per second per worker |
+| DD-16 | A deleted domain is a row with `deleted_at` (its key removed from the store), not a deleted row; a DNS lookup that does not answer decides nothing, and a verified domain stays verified through it; the delivery worker checks the domain's state again before signing | Messages reference their domain, and the contract keeps their history after a deletion; a resolver outage must not stop a customer's mail or announce a false `domain.failed`; mail accepted before the owner removed the records or the domain is not sent on their behalf |
 
 ## 11. Open points
 

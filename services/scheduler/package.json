@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@flyttmail/domains": "*",
     "@flyttmail/queues": "*",
     "bullmq": "^6.7.16",
     "ioredis": "^6.2.0",

@@ -17,6 +17,7 @@
     "packages/content-store",
     "packages/queues",
     "packages/warmup",
+    "packages/domains",
     "services/scheduler",
     "services/delivery-worker",
     "services/inbound-worker",

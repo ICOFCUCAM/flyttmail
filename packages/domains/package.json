@@ -1,0 +1,23 @@
+{
+  "name": "@flyttmail/domains",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sending domains: DKIM keys, the DNS records to publish, and their verification on request and every 24 hours (WP 1.2).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}

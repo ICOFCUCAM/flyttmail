@@ -84,6 +84,9 @@ export class ApiKeysService {
   async insert(client: pg.PoolClient, organizationId: string, key: NewKey) {
     const prefix = `fm_${this.config.tokenEnvironment}_${randomBytes(4).toString('hex')}`;
     const token = `${prefix}_${randomBytes(24).toString('base64url')}`;
+    // A deleted domain (migration 0007) is still a row, but no longer one a key can be restricted to.
+    if (key.domainId && (await client.query('SELECT 1 FROM flyttmail.domains WHERE id = $1 AND organization_id = $2 AND deleted_at IS NOT NULL', [key.domainId, organizationId])).rowCount)
+      throw validationFailed([{ field: 'domain_id', message: 'no such domain in this organization' }]);
     let id: string;
     try {
       const r = await client.query<{ id: string }>(
