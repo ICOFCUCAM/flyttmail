@@ -6,6 +6,7 @@ import { TRANSPARENT_GIF, sign, verify } from '../services/tracking.ts';
 import { recordEvent, enqueueWebhooks } from '../services/events.ts';
 import { suppress } from '../services/suppressions.ts';
 import { verifySnsMessage, isSnsUrl, type SnsMessage } from '../services/sns.ts';
+import { applyMtaFeedback } from '../services/dsn.ts';
 import { now, safeEqual } from '../lib/util.ts';
 import type { ContactRow } from '../services/contacts.ts';
 
@@ -17,6 +18,21 @@ function page(title: string, body: string): string {
 
 export function publicRoutes(app: FastifyInstance, { db, config, snsCertFetcher, snsTrustCertUrl }: AppContext) {
   app.get('/health', async () => ({ ok: true, time: now() }));
+
+  // FlyttMail's own MTA (Postfix, infrastructure/mta) pipes every message for bounce+<id>@bounces.*
+  // here: POST {PUBLIC_URL}/feedback/mta/{token}?rcpt=<envelope recipient>, body = the raw message
+  // (message/rfc822). The token is printed by GET /admin/feedback-url. 4xx tells the MTA to drop the
+  // message, 5xx to retry it.
+  app.register(async (scope) => {
+    scope.addContentTypeParser('message/rfc822', { parseAs: 'string', bodyLimit: 10 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+    scope.post('/feedback/mta/:token', async (req, reply) => {
+      const { token } = req.params as { token: string };
+      if (!safeEqual(token, sign(config.signingSecret, 'mta-feedback'))) return reply.code(404).send();
+      const rcpt = (req.query as { rcpt?: string }).rcpt;
+      if (!rcpt || typeof req.body !== 'string') return reply.code(400).send({ error: 'rcpt and a message/rfc822 body are required' });
+      return applyMtaFeedback(db, rcpt, req.body);
+    });
+  });
 
   app.get('/t/o/:id/:sig', async (req, reply) => {
     const { id, sig } = req.params as { id: string; sig: string };

@@ -1,0 +1,2 @@
+# Submission: the envelope sender must be a FlyttMail VERP return path.
+/^bounce\+em_[A-Za-z0-9_-]+@bounces\.[A-Za-z0-9.-]+$/   OK

@@ -5,7 +5,7 @@
 import nodemailer from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import type Mail from 'nodemailer/lib/mailer';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config, ProviderName, SmtpSettings } from '../config.ts';
 import type { DnsResolver } from './domains.ts';
@@ -93,12 +93,20 @@ export function relayProvider(name: 'ses' | 'smtp', settings: SmtpSettings, helo
         secure: settings.secure,
         name: heloHostname,
         auth: settings.user ? { user: settings.user, pass: settings.pass } : undefined,
+        requireTLS: settings.requireTls ?? false,
+        tls: settings.caFile ? { ca: readFileSync(settings.caFile) } : undefined,
         connectionTimeout: 15_000,
         greetingTimeout: 15_000,
         socketTimeout: 60_000,
       };
+      // Own MTA: ask for DSNs so delivered / delayed / bounced come back through /feedback/mta.
+      // ENVID carries the email id; the VERP return path carries it too.
+      const emailId = (msg.mail.headers as Record<string, string> | undefined)?.['X-Flyttmail-Id'];
+      const out: OutgoingMessage = settings.dsn
+        ? { ...msg, mail: { ...msg.mail, dsn: { id: emailId, return: 'headers', notify: ['success', 'failure', 'delay'] } } }
+        : msg;
       try {
-        const { messageId, results } = await sendVia(opts, msg, msg.envelope.to);
+        const { messageId, results } = await sendVia(opts, out, msg.envelope.to);
         return { provider: name, final: false, messageId, results };
       } catch (e) {
         const err = e as SmtpError;

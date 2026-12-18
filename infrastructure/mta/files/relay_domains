@@ -1,0 +1,2 @@
+# Domains this host accepts mail for from the internet (besides its own hostname): bounce subdomains.
+/^bounces\.[a-z0-9.-]+\.[a-z]{2,}$/   OK

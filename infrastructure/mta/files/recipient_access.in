@@ -1,0 +1,3 @@
+# Port 25 accepts only these recipients; smtpd_recipient_restrictions ends in "reject".
+/^bounce\+em_[A-Za-z0-9_-]+@bounces\.[A-Za-z0-9.-]+$/   OK
+/^(postmaster|abuse)@@MTA_HOSTNAME_RE@$/                OK

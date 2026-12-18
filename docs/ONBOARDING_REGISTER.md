@@ -72,7 +72,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
 | A-09 | A Resend account (test plan is enough) with a verified test domain | Reference side of the compatibility test suite (record real Resend behaviour); testing the migration toolkit | Phase 2 | PO | Open | Test use only; key stored per `D-06` |
 | A-10 | Make `ICOFCUCAM/flyttmail` private (it is public today), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | GitHub: Settings → General → Danger Zone → Change visibility. Then Claude restructures the repo (WP 0.7) |
-| A-08 | Hetzner port 25 egress for MTA servers: dedicated servers, or an unblock request for cloud servers | Own SMTP delivery from Stage 1 (ADR-006) | Phase 1 | PO | Open | Blocked by default on new cloud servers; unblock possible after a month and a paid invoice, and bulk-sending requests have been refused (user reports). Prefer dedicated servers for MTA nodes |
+| A-08 | Hetzner port 25 egress for MTA servers: dedicated servers, or an unblock request for cloud servers | Own SMTP delivery from Stage 1 (ADR-006) | Phase 1 | PO | Open | Blocked by default on new cloud servers; unblock possible after a month and a paid invoice, and bulk-sending requests have been refused (user reports). Prefer dedicated servers for MTA nodes. Once the server exists, [`infrastructure/mta/README.md`](../infrastructure/mta/README.md) steps 1–8 set it up; first check port 25 with `nc -vz gmail-smtp-in.l.google.com 25`. |
 
 ## S — Secrets and credentials
 
@@ -97,7 +97,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | I-01 | Postgres database owned by EIP for staging and production | Primary data store | Phase 0 | PO | Open | Hosting per `D-11` (BAUTA-operated infrastructure is optional) |
 | I-02 | Redis (managed or on Hetzner) for staging and production | BullMQ queues | Phase 0 | PO | Open | Persistence (AOF) enabled |
 | I-03 | S3-compatible object storage bucket owned by EIP | Attachments, raw message archive | Phase 1 | PO | Open | BAUTA "approved file storage" is an optional integration (`C-03`) |
-| I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 1 | PO | Open | Moved to Stage 1 by ADR-006 |
+| I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 1 | PO | Open | Moved to Stage 1 by ADR-006. The PTR must equal `MTA_HOSTNAME` (set in Robot → IPs → rDNS); also the `_spf` TXT record, see the MTA README step 2. |
 | I-05 | ClickHouse (managed or self-hosted) | Analytics at volume | Phase 4 | PO | Open | |
 | I-07 | Container registry and release signing for distributable images (self-hosted and private editions) | Customers install signed releases | Phase 4 | PO + Claude | Open | |
 | I-08 | Host hardening baseline: hardened OS images, firewalls, private networks between planes, SSH policy, patching; applied by DeployPro | Blueprint B §7.1 infrastructure security (WP 1.7) | Phase 1 | PO | Open | |

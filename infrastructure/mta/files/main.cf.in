@@ -1,0 +1,65 @@
+# FlyttMail MTA: Postfix main configuration.
+# Rendered by infrastructure/mta/provision.sh. Local edits are overwritten on the next run.
+compatibility_level = 3.6
+
+myhostname = @MTA_HOSTNAME@
+myorigin = $myhostname
+mydestination = $myhostname, localhost
+mynetworks = 127.0.0.0/8 [::1]/128
+inet_interfaces = all
+inet_protocols = @INET_PROTOCOLS@
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+alias_maps = hash:/etc/aliases
+alias_database = hash:/etc/aliases
+recipient_delimiter = +
+# The API accepts 40 MB requests; base64 attachments grow by a third.
+message_size_limit = 52428800
+mailbox_size_limit = 0
+smtputf8_enable = yes
+
+# --- Inbound (port 25) -------------------------------------------------------
+# This host receives only bounces for the VERP return paths bounce+<email id>@bounces.<customer domain>
+# and mail for postmaster@ / abuse@ its own hostname. Everything else is refused: it is not a relay.
+relay_domains = regexp:/etc/postfix/flyttmail/relay_domains
+transport_maps = regexp:/etc/postfix/flyttmail/transport
+smtpd_helo_required = yes
+disable_vrfy_command = yes
+smtpd_relay_restrictions = permit_sasl_authenticated, reject_unauth_destination
+smtpd_recipient_restrictions =
+    reject_non_fqdn_recipient,
+    check_recipient_access regexp:/etc/postfix/flyttmail/recipient_access,
+    reject
+smtpd_tls_cert_file = @TLS_CERT@
+smtpd_tls_key_file = @TLS_KEY@
+smtpd_tls_security_level = may
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_loglevel = 1
+smtpd_tls_session_cache_database = btree:${data_directory}/smtpd_scache
+
+# --- Outbound: direct to the recipient's MX ----------------------------------
+# HELO must equal the PTR (reverse DNS) of the sending IP and resolve back to it.
+smtp_helo_name = $myhostname
+smtp_tls_security_level = may
+smtp_tls_loglevel = 1
+smtp_tls_CApath = /etc/ssl/certs
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+
+# Queue: retry for 3 days (as Resend and SES do); "delayed" DSN after 4 hours.
+maximal_queue_lifetime = 3d
+bounce_queue_lifetime = 3d
+delay_warning_time = 4h
+minimal_backoff_time = 5m
+maximal_backoff_time = 1h
+queue_run_delay = 5m
+
+# Gentle with receivers while the IPs warm up; raise per destination once reputation exists.
+default_destination_concurrency_limit = 5
+smtp_destination_concurrency_limit = 5
+default_destination_recipient_limit = 50
+
+# Operator notices (resource and software problems) go to postmaster (see /etc/aliases).
+notify_classes = resource, software

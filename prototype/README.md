@@ -48,6 +48,7 @@ npm test
 | `DELIVERY_PROVIDERS` | `log` | Failover chain, for example `ses,smtp,mx` |
 | `SES_REGION`, `SES_SMTP_USER`, `SES_SMTP_PASS` | — | Amazon SES (SMTP interface) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `localhost:1025` | Generic relay provider |
+| `SMTP_REQUIRE_TLS`, `SMTP_CA_FILE`, `SMTP_DSN` | `false`, —, `false` | For FlyttMail's own MTA ([`infrastructure/mta`](../infrastructure/mta/README.md)): refuse plain-text submission, trust a private CA, and ask for DSNs, which come back through `POST /feedback/mta/:token` |
 | `SMTP_RELAY_PORT`, `SMTP_TLS_KEY`, `SMTP_TLS_CERT` | `0` (off) | Customer-facing SMTP relay |
 | `PUBLIC_URL` | `http://localhost:3000` | Base for tracking and unsubscribe links |
 | `HELO_HOSTNAME`, `SPF_INCLUDE`, `BOUNCE_MX_HOST` | `*.flyttmail.local` | Platform DNS identity |

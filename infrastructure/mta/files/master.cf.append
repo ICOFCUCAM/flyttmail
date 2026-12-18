@@ -1,0 +1,23 @@
+# --- FlyttMail (managed by provision.sh) ---
+# Submission: only the FlyttMail API/workers. TLS required, SASL login, source IP allow-list,
+# and the envelope sender must be a FlyttMail VERP return path.
+submission inet n       -       n       -       -       smtpd
+  -o syslog_name=postfix/submission
+  -o smtpd_tls_security_level=encrypt
+  -o smtpd_tls_auth_only=yes
+  -o smtpd_sasl_auth_enable=yes
+  -o smtpd_sasl_type=cyrus
+  -o smtpd_sasl_path=smtpd
+  -o smtpd_sasl_local_domain=$myhostname
+  -o smtpd_sasl_security_options=noanonymous
+  -o smtpd_client_restrictions=check_client_access,cidr:/etc/postfix/flyttmail/submission_clients,reject
+  -o smtpd_sender_restrictions=reject_non_fqdn_sender,check_sender_access,regexp:/etc/postfix/flyttmail/sender_access,reject
+  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
+  -o cleanup_service_name=fm-subcleanup
+fm-subcleanup unix n    -       y       -       0       cleanup
+  -o header_checks=regexp:/etc/postfix/flyttmail/submission_header_checks
+# Bounces and DSNs for bounce+<id>@bounces.* → FlyttMail API (POST /feedback/mta/<token>).
+flyttmail-dsn unix -    n       n       -       10      pipe
+  flags=q user=fmdsn argv=/usr/local/libexec/flyttmail/dsn-forward ${recipient}
+# --- end FlyttMail ---

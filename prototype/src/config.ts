@@ -10,6 +10,12 @@ export interface SmtpSettings {
   secure: boolean;
   user?: string;
   pass?: string;
+  /** Refuse to send unless the server offers STARTTLS (always use this for FlyttMail's own MTA). */
+  requireTls?: boolean;
+  /** PEM CA file to trust for the server's certificate (only for private CAs; normal certificates need none). */
+  caFile?: string;
+  /** Ask the server for delivery status notifications (RFC 3461) on success, failure and delay. Only for FlyttMail's own MTA, which pipes them back to /feedback/mta. */
+  dsn?: boolean;
 }
 
 export type Feature = 'webhooks' | 'scheduling' | 'automations' | 'analytics' | 'broadcasts' | 'dedicated_ip';
@@ -124,6 +130,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       secure: bool(env.SMTP_SECURE, false),
       user: env.SMTP_USER || undefined,
       pass: env.SMTP_PASS || undefined,
+      requireTls: bool(env.SMTP_REQUIRE_TLS, false),
+      caFile: env.SMTP_CA_FILE || undefined,
+      dsn: bool(env.SMTP_DSN, false),
     },
     outboxDir: env.OUTBOX_DIR ?? 'data/outbox',
     signingSecret: env.SIGNING_SECRET ?? 'dev-insecure-signing-secret-change-me',

@@ -74,6 +74,10 @@ export function adminRoutes(app: FastifyInstance, { db, config }: AppContext) {
 
   app.get('/admin/feedback-url', async (req) => {
     requireAdmin(req);
-    return { ses_sns_endpoint: `${config.publicUrl}/feedback/ses/${sign(config.signingSecret, 'ses-feedback')}` };
+    return {
+      ses_sns_endpoint: `${config.publicUrl}/feedback/ses/${sign(config.signingSecret, 'ses-feedback')}`,
+      // Put this in /etc/flyttmail/feedback-url on each MTA host (infrastructure/mta/README.md).
+      mta_feedback_url: `${config.publicUrl}/feedback/mta/${sign(config.signingSecret, 'mta-feedback')}`,
+    };
   });
 }

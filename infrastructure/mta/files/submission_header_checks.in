@@ -1,0 +1,2 @@
+# Drop the Received header that names the API server's address; not part of the DKIM signature.
+/^Received: from .*[[:space:]]+by @MTA_HOSTNAME_RE@ \(Postfix\) with ESMTPSA/   IGNORE

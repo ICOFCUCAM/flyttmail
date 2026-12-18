@@ -1,0 +1,36 @@
+#!/bin/bash
+# Postfix pipe(8) → FlyttMail API. Reads one message on stdin; $1 is the envelope recipient
+# (bounce+<email id>@bounces.<domain>). Posts it to the URL in /etc/flyttmail/feedback-url.
+# Exit 0: the API took it, or refused it as malformed (logged, dropped).
+# Exit 75 (EX_TEMPFAIL): API unreachable, 5xx, or a configuration error such as a wrong token:
+# Postfix keeps the message and retries, so no bounce is lost while that is fixed.
+set -u
+readonly EX_TEMPFAIL=75
+rcpt="${1:-}"
+conf=/etc/flyttmail/feedback-url
+log() { logger -t flyttmail-dsn -- "$*" 2>/dev/null || echo "flyttmail-dsn: $*" >&2; }
+
+if [ ! -r "$conf" ]; then log "no feedback URL in $conf; deferring"; exit $EX_TEMPFAIL; fi
+url="$(head -n1 "$conf" | tr -d '[:space:]')"
+if [ -z "$url" ]; then log "empty $conf; deferring"; exit $EX_TEMPFAIL; fi
+
+urlencode() {
+  local s="$1" out="" c i
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    case "$c" in
+      [A-Za-z0-9.~_-]) out+="$c" ;;
+      *) printf -v c '%%%02X' "'$c"; out+="$c" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST \
+  -H 'Content-Type: message/rfc822' --data-binary @- "${url}?rcpt=$(urlencode "$rcpt")")" || code=000
+
+case "$code" in
+  2??) exit 0 ;;
+  400 | 413 | 415 | 422) log "API refused the message for $rcpt (HTTP $code); dropped"; exit 0 ;;
+  *) log "API answered HTTP $code for $rcpt; deferring"; exit $EX_TEMPFAIL ;;
+esac

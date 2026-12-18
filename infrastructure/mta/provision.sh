@@ -1,0 +1,143 @@
+#!/bin/bash
+# FlyttMail MTA: provision one sending host (Postfix) on Ubuntu 24.04 / Debian 12.
+#
+#   sudo ./provision.sh /etc/flyttmail/mta.env
+#
+# Idempotent: run it again after changing mta.env or these files. See README.md for the DNS,
+# reverse DNS and FlyttMail settings that go with it. Secrets are never printed: the submission
+# password is created on this host (only if absent) and its file path is shown.
+#
+# MTA_TEST_MODE=1 (for test/e2e.sh in a container): self-signed certificate, no firewall,
+# fail2ban, unattended upgrades or systemd; Postfix is started directly.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+files="$here/files"
+env_file="${1:-/etc/flyttmail/mta.env}"
+test_mode="${MTA_TEST_MODE:-0}"
+
+die() { echo "provision: $*" >&2; exit 1; }
+say() { echo "provision: $*"; }
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+[ -r "$env_file" ] || die "settings file $env_file not found (start from mta.env.example)"
+# shellcheck disable=SC1090
+. "$env_file"
+
+: "${MTA_HOSTNAME:?set MTA_HOSTNAME (the PTR name of the sending IP of this host)}"
+: "${MTA_OPS_EMAIL:?set MTA_OPS_EMAIL (receives postmaster@, abuse@ and Postfix notices)}"
+: "${APP_SOURCE_IPS:?set APP_SOURCE_IPS (IPv4 addresses of the FlyttMail API/worker servers)}"
+INET_PROTOCOLS="${INET_PROTOCOLS:-ipv4}"
+ADMIN_SSH_CIDRS="${ADMIN_SSH_CIDRS:-}"
+ACME_EMAIL="${ACME_EMAIL:-}"
+SUBMISSION_USER="${SUBMISSION_USER:-flyttmail}"
+
+[[ "$MTA_HOSTNAME" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "MTA_HOSTNAME must be a lower-case FQDN"
+[[ "$MTA_OPS_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "MTA_OPS_EMAIL is not an address"
+[[ "$INET_PROTOCOLS" =~ ^(ipv4|ipv6|all)$ ]] || die "INET_PROTOCOLS must be ipv4, ipv6 or all"
+ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$'
+for ip in $APP_SOURCE_IPS $ADMIN_SSH_CIDRS; do [[ "$ip" =~ $ipv4_re ]] || die "not an IPv4 address or CIDR: $ip"; done
+[ "$test_mode" = 1 ] || [ -n "$ACME_EMAIL" ] || die "set ACME_EMAIL (account address for the Let's Encrypt certificate)"
+
+# --- Packages -------------------------------------------------------------------
+export DEBIAN_FRONTEND=noninteractive
+if [ "${SKIP_APT:-0}" != 1 ]; then
+  echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections
+  pkgs=(postfix sasl2-bin libsasl2-modules curl ca-certificates openssl)
+  [ "$test_mode" = 1 ] || pkgs+=(nftables certbot fail2ban unattended-upgrades)
+  apt-get update -qq
+  apt-get install -y -qq "${pkgs[@]}" >/dev/null
+fi
+
+install -d -m 0755 /etc/flyttmail /etc/postfix/flyttmail /usr/local/libexec/flyttmail
+echo "$MTA_HOSTNAME" > /etc/mailname
+
+# --- Pipe user and script ----------------------------------------------------------
+id fmdsn >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin fmdsn
+install -m 0755 "$files/dsn-forward" /usr/local/libexec/flyttmail/dsn-forward
+if [ -e /etc/flyttmail/feedback-url ]; then
+  chown root:fmdsn /etc/flyttmail/feedback-url && chmod 0640 /etc/flyttmail/feedback-url
+else
+  say "NOTE: /etc/flyttmail/feedback-url is missing; bounces stay queued until it is written (README step 5)"
+fi
+
+# --- TLS certificate ----------------------------------------------------------------
+if [ "$test_mode" = 1 ]; then
+  tls_dir=/etc/flyttmail/tls
+  install -d -m 0750 "$tls_dir"
+  if [ ! -s "$tls_dir/cert.pem" ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$MTA_HOSTNAME" \
+      -addext "subjectAltName=DNS:$MTA_HOSTNAME,IP:127.0.0.1" \
+      -keyout "$tls_dir/key.pem" -out "$tls_dir/cert.pem" 2>/dev/null
+    chmod 0600 "$tls_dir/key.pem"
+  fi
+  TLS_CERT="$tls_dir/cert.pem"; TLS_KEY="$tls_dir/key.pem"
+else
+  live="/etc/letsencrypt/live/$MTA_HOSTNAME"
+  if [ ! -s "$live/fullchain.pem" ]; then
+    certbot certonly --standalone --non-interactive --agree-tos -m "$ACME_EMAIL" -d "$MTA_HOSTNAME"
+  fi
+  install -d /etc/letsencrypt/renewal-hooks/deploy
+  printf '#!/bin/sh\nsystemctl reload postfix\n' > /etc/letsencrypt/renewal-hooks/deploy/postfix-reload
+  chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/postfix-reload
+  TLS_CERT="$live/fullchain.pem"; TLS_KEY="$live/privkey.pem"
+fi
+
+# --- Postfix configuration ---------------------------------------------------------
+host_re="${MTA_HOSTNAME//./\\.}"
+sed -e "s|@MTA_HOSTNAME@|$MTA_HOSTNAME|g" -e "s|@INET_PROTOCOLS@|$INET_PROTOCOLS|g" \
+    -e "s|@TLS_CERT@|$TLS_CERT|g" -e "s|@TLS_KEY@|$TLS_KEY|g" "$files/main.cf.in" > /etc/postfix/main.cf
+for f in relay_domains transport sender_access; do install -m 0644 "$files/$f" "/etc/postfix/flyttmail/$f"; done
+sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/recipient_access.in" > /etc/postfix/flyttmail/recipient_access
+sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/submission_header_checks.in" > /etc/postfix/flyttmail/submission_header_checks
+# Local additions (e.g. test transports) survive re-provisioning.
+[ -r /etc/postfix/flyttmail/transport.local ] && cat /etc/postfix/flyttmail/transport.local >> /etc/postfix/flyttmail/transport
+: > /etc/postfix/flyttmail/submission_clients
+for ip in $APP_SOURCE_IPS; do
+  [[ "$ip" == */* ]] || ip="$ip/32"
+  echo "$ip OK" >> /etc/postfix/flyttmail/submission_clients
+done
+
+# master.cf: replace the managed block, keep the distribution's own entries.
+sed -i '/^# --- FlyttMail (managed by provision.sh) ---$/,/^# --- end FlyttMail ---$/d' /etc/postfix/master.cf
+cat "$files/master.cf.append" >> /etc/postfix/master.cf
+
+# Ops aliases.
+touch /etc/aliases
+sed -i -E '/^(root|postmaster|abuse):/d' /etc/aliases
+printf 'postmaster: root\nabuse: root\nroot: %s\n' "$MTA_OPS_EMAIL" >> /etc/aliases
+newaliases
+
+# --- SASL (submission login) -------------------------------------------------------
+install -d -m 0755 /etc/postfix/sasl
+install -m 0644 "$files/smtpd.conf" /etc/postfix/sasl/smtpd.conf
+pw_file=/etc/flyttmail/submission-password
+if [ ! -s "$pw_file" ]; then
+  (umask 077; openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40 > "$pw_file")
+fi
+chmod 0600 "$pw_file"
+sasldb=/etc/postfix/flyttmail/sasldb2
+saslpasswd2 -p -c -f "$sasldb" -u "$MTA_HOSTNAME" "$SUBMISSION_USER" < "$pw_file"
+chown root:postfix "$sasldb" && chmod 0640 "$sasldb"
+
+postfix check
+
+# --- Host hardening ----------------------------------------------------------------
+if [ "$test_mode" != 1 ]; then
+  ssh_rule='tcp dport 22 accept comment "ssh"'
+  if [ -n "$ADMIN_SSH_CIDRS" ]; then ssh_rule="tcp dport 22 ip saddr { ${ADMIN_SSH_CIDRS// /, } } accept comment \"ssh: admins only\""; fi
+  sed -e "s|@APP_SOURCE_IPS_NFT@|${APP_SOURCE_IPS// /, }|" -e "s|@SSH_RULE@|$ssh_rule|" "$files/nftables.conf.in" > /etc/nftables.conf
+  nft -c -f /etc/nftables.conf
+  systemctl enable --now nftables >/dev/null && nft -f /etc/nftables.conf
+  install -m 0644 "$files/fail2ban-flyttmail.conf" /etc/fail2ban/jail.d/flyttmail.conf
+  systemctl enable --now fail2ban >/dev/null && systemctl reload fail2ban
+  printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+  systemctl enable --now postfix >/dev/null
+  systemctl restart postfix
+else
+  if postfix status >/dev/null 2>&1; then postfix reload >/dev/null 2>&1; else postfix start >/dev/null 2>&1; fi
+fi
+
+say "done: $MTA_HOSTNAME"
+say "submission: port 587, user ${SUBMISSION_USER}@${MTA_HOSTNAME}, password in $pw_file (root only)"
+say "next: README.md steps 4-6 (DNS, FlyttMail settings, feedback URL)"
