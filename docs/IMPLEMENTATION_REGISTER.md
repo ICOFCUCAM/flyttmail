@@ -30,7 +30,7 @@ owner's action · `PO + Claude` = needs both.
 
 | Stage | Weeks | WPs | Ready | Blocked (onboarding) | Onboarding items to make Ready |
 |-------|-------|----:|------:|---------------------:|-------------------------------|
-| 1 — Core infrastructure | 1–4 | 20 | 0 | 12 | `A-01`, `A-02`, `A-07`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-06`, `D-10`, `I-01`, `I-02`, `I-03`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
+| 1 — Core infrastructure | 1–4 | 20 | 1 | 11 | `A-01`, `A-02`, `A-07`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `D-06`, `D-10`, `I-01`, `I-02`, `I-03`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
 | 2 — Developer platform | 5–8 | 14 | 0 | 10 | `A-03`, `A-09`, `D-07`, `D-10`, `D-12`, `D-13`, `D-14`, `D-15`, `I-02`, `L-05`, `N-03`, `S-03`, `S-05` |
 | 3 — Commercial email platform | 9–12 | 13 | 0 | 9 | `B-01`, `B-02`, `D-04`, `D-16`, `D-22`, `I-03`, `L-02`, `L-04`, `L-07`, `L-09`, `S-07` |
 | 4 — Security and intelligence | 13–16 | 10 | 0 | 5 | `A-05`, `A-06`, `C-07`, `C-08`, `C-09`, `D-19`, `I-05`, `I-09`, `N-04` |
@@ -82,12 +82,12 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 0.1 | 1–4 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | — | `D-01`, `D-02` | Claude | Done | 2026-12-18: npm workspaces + Turborepo; `npx turbo run test typecheck` → 2/2 tasks pass, prototype 18/18 tests |
 | 0.2 | 1–4 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | — | `C-01`, `C-05`, `I-01`, `I-02`, `I-03` | Claude | Blocked (onboarding) | — |
 | 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
-| 0.4 | 1–4 | Secret management in place | — | `D-06` | Claude | Blocked (onboarding) | — |
+| 0.4 | 1–4 | Secret management in place | — | `A-01`, `D-05`, `D-06` | Claude | Blocked (onboarding) | `D-06` decided 2026-12-18; the provider interface and local provider can be built now, the AWS provider needs `A-01` and `D-05` |
 | 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
 | 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (FlyttMail); waiting on `L-06`, `B-07` |
 | 0.7 | 1–4 | Private repository | 0.6 | `A-10`, `D-02` | Claude | In progress | 2026-12-18: layout created, prototype moved to `prototype/`, tests pass. Open: make the repo private (`A-10`); porting follows in Stage 1 |
 | 0.8 | 1–4 | Architecture specification | 0.7 | — | Claude | Done | 2026-12-18: [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) v1.0 approved by the PO |
-| 0.9 | 1–4 | API contracts | 0.8 | `D-10` | Claude | Blocked (onboarding) | — |
+| 0.9 | 1–4 | API contracts | 0.8 | `D-10` | Claude | Ready | Unblocked 2026-12-18 (`D-10` decided, WP 0.8 Done) |
 | 0.10 | 1–4 | Database schema | 0.8 | — | Claude | Done | 2026-12-18: [`0001_initial_schema.sql`](../database/migrations/0001_initial_schema.sql) (49 tables, forced RLS on 46); [`tenant-isolation.test.ts`](../tests/security/tenant-isolation.test.ts) 13/13 pass on PostgreSQL 16.15, incl. pooled-connection and service-role cases |
 | 0.11 | 1–4 | Milestone acceptance criteria | 0.8 | — | Claude drafts · PO approves | Done | 2026-12-18: [`ACCEPTANCE_CRITERIA.md`](ACCEPTANCE_CRITERIA.md) v1.0 approved by the PO (67 criteria, release-gate schedule, BW-1, evidence template) |
 | 1.1 | 1–4 | Port accounts, API keys, auth, rate limits and quotas to NestJS + Postgres | 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11 | — | Claude | Waiting (WPs) | — |
@@ -192,6 +192,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | `D-06` and `D-10` decided. WP 0.9 Ready. WP 0.4 now also needs `A-01` and `D-05`. |
 | 2026-12-18 | WPs 0.8 and 0.11 Done: architecture specification and acceptance criteria approved by the PO. |
 | 2026-12-18 | WP 0.11 in progress: acceptance criteria v0.1 drafted, awaiting PO approval. |
 | 2026-12-18 | WP 0.10 Done (schema, RLS, 13/13 isolation tests). WP 0.8 in progress (spec v0.1 written, awaiting review). |

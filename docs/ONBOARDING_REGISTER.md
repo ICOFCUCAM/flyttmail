@@ -20,7 +20,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 22 | 3 |
+| D — Decisions | 22 | 5 |
 | A — Accounts and access | 10 | 0 |
 | S — Secrets and credentials | 9 | 0 |
 | I — Infrastructure | 10 | 0 |
@@ -40,13 +40,13 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **FlyttMail** (replaces NkongMail). Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
 | D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
-| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
+| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Ready | 2026-12-18: **AWS KMS** (envelope encryption) + **AWS Secrets Manager**, EU region (`D-05`), for the managed cloud; pluggable provider so self-hosted installs use OpenBao or an encrypted local store. Secrets are referenced as e.g. `aws-sm:flyttmail/prod/ses-smtp` |
 | D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events. Blueprint B §8.3: configurable retention, especially for self-hosted enterprise; never keep raw content indefinitely (WP 2.14) |
 | D-08 | Launch order: which group applications move to EIP first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Blueprint B: **annual licence**; tiers Starter $499, Professional $1,499, Business $3,499 per year, Enterprise Private custom (plan §9.2); entitlements per tier still to define |
 | D-11 | Database boundary: EIP owns its own Postgres (recommended by the independence principle). Is it hosted on BAUTA infrastructure for the managed cloud, or provisioned separately? | Independence of the business unit; self-hosted editions | Phase 0 | PO | Open | Blueprint B §10 decides that EIP has its own Postgres and storage by default, and BAUTA is optional. Open only: where the managed-cloud database runs |
 | D-12 | RBAC role model and console login: roles (proposed: owner, admin, developer, billing, read-only); built-in login with MFA, BAUTA SSO, or both | Identity & Access (WP 2.8) | Phase 2 | PO | Open | |
-| D-10 | Resend compatibility scope: which official Resend SDKs and version ranges the compatibility suite certifies | WP 2.7 | Phase 2 | PO | Open | Endpoint list fixed by Blueprint B §4 (plan §3.6); recommended first: the Node.js SDK |
+| D-10 | Resend compatibility scope: which official Resend SDKs and version ranges the compatibility suite certifies | WP 2.7 | Phase 2 | PO | Ready | 2026-12-18: official **Node.js SDK `resend`, major version 6** (6.48.0 current on npm) certified for the Stage 2 launch; then Python, then PHP and the others, one per release. Suite pins the exact versions tested |
 | D-15 | Console navigation: do campaigns (broadcasts) live under the **Audience** or the **Automation** workspace? (Blueprint B §6 lists six workspaces but does not place campaigns) | Next.js console (WP 2.5) | Phase 2 | PO | Open | Plan §2.1 |
 | D-16 | "Preview across email clients" (Blueprint B §6.2): build our own rendering farm, or license an inbox-preview API (for example Litmus or Email on Acid) | Template Studio (WP 3.8) | Phase 3 | PO | Open | Licensing is faster; building avoids per-preview cost |
 | D-17 | Support-ticket targets for inbound email (Blueprint B §6.5): which helpdesk systems to connect first (for example Zendesk, Freshdesk, Jira Service Management, or a group product) | Inbound Email Engine (WP 5.3) | Phase 5 | PO | Open | |
@@ -62,7 +62,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Phase 1 | PO | Open | |
+| A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Phase 0 | PO | Open | Also hosts KMS and Secrets Manager (`D-06`), so needed in Phase 0 |
 | A-02 | SES production access (out of the sandbox) in the chosen region, with a sending-quota increase request | The sandbox only sends to verified addresses | Phase 1 | PO | Open | AWS review takes about 1 business day; it asks how bounces and complaints are handled (answer: plan §5 and §7) |
 | A-03 | Second provider account; Blueprint B §5 names **Postmark** ("Postmark / other providers": alternative provider integration) | Transport abstraction and failover (WP 2.6) | Phase 2 | PO | Open | Alternatives: Mailgun, a second SES region |
 | A-04 | Hetzner account (projects for staging and production) | Infrastructure | Phase 0 | PO | Open | |

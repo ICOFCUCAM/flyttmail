@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.6 (2026-12-18).
+> **Status:** Living document, v1.7 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1493,7 +1493,7 @@ stage.
 | 0.1 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | `D-01`, `D-02` |
 | 0.2 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | `C-01`, `C-05`, `I-01`–`I-03` |
 | 0.3 | CI: typecheck, tests, migrations, container build, deploy to staging | `A-07` |
-| 0.4 | Secret management in place; no secrets in repo or register | `D-06` |
+| 0.4 | Secret management in place; no secrets in repo or register. **Per `D-06`:** a pluggable secret-provider interface in `packages/shared-security`; AWS KMS (envelope encryption) and AWS Secrets Manager in the EU region for the managed cloud; OpenBao or an encrypted local store for self-hosted installs | `D-06`, `A-01`, `D-05` |
 | 0.5 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | `I-06`, `I-10` |
 | 0.6 | **Product name settled** before implementation (closing recommendation, §1.3): brand distinct from BAUTA and OPALAVA | `D-03`, `L-06`, `B-07` |
 | 0.7 | **Private repository:** `ICOFCUCAM/flyttmail` made private and restructured to the §3.9 layout (prototype moved to `prototype/`) with the engineering policy; prototype code ported per the §3.9 mapping | 0.6, `A-10`, `D-02` |
@@ -1805,13 +1805,19 @@ Tracked as `D-*` rows in the register.
   of a new repository).
 - **`D-18` Stage 5 ordering:** self-hosted edition first (weeks 17–20), then own SMTP (weeks 21–24).
 
+- **`D-10` Resend compatibility scope:** the official **Node.js SDK, major version 6** (`resend` 6.48.0 current on
+  npm on 2026-12-18) is certified for the Stage 2 launch; then Python, then PHP and the others, one per release.
+- **`D-06` Secret store:** **AWS KMS + AWS Secrets Manager** (EU region, `D-05`) for the managed cloud, behind a
+  pluggable provider; self-hosted installs use OpenBao or an encrypted local store.
+
 **Still open, most blocking first:**
 
 1. **`A-10` Make `ICOFCUCAM/flyttmail` private.** It is **public** today, so the prototype and this plan (pricing,
    strategy, security design) are readable by anyone, which conflicts with the frozen "proprietary, closed-source"
    baseline. GitHub: Settings → General → Danger Zone → Change visibility. Unblocks WP 0.7.
 2. **`L-06` / `B-07` Trademark, company-name and domain checks for FlyttMail** (closes `D-03` and WP 0.6).
-3. **`D-06` Secret store**, **`A-07` CI access** and **`C-05` DEPLOYPRO manifest documentation** (Phase 0).
+3. **`A-07` CI access**, **`C-05` DEPLOYPRO manifest documentation** and **`A-01` the AWS account** (now needed in
+   Phase 0 for secrets as well as SES) (Phase 0).
 4. **`D-11` Database hosting:** Blueprint B §10 settles that EIP owns its Postgres and storage. Open: does the
    managed-cloud database run on BAUTA-operated infrastructure or separately?
 5. **`D-19` Security policy engine:** which enforcement actions run automatically and which need human approval;
@@ -1819,8 +1825,7 @@ Tracked as `D-*` rows in the register.
 6. **`D-05` SES region:** EU region for data residency, such as `eu-north-1` (Stockholm) or `eu-central-1`.
 7. **`D-09` / `B-06` Self-hosted licences:** prices proposed ($499 / $1,499 / $3,499 per year, Enterprise Private
    custom); the entitlements per tier are still undefined.
-8. **`D-10` Resend compatibility scope:** which SDKs and versions.
-9. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
+8. **`C-01` BAUTA:** where it lives. No Supabase project named BAUTA is visible; an *Opalava* project exists
    (inactive).
 
 ## 13. Pending input from the product owner
@@ -1840,6 +1845,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.7: `D-10` decided (Resend Node.js SDK 6.x first, then Python, then the others); `D-06` decided (AWS KMS + Secrets Manager behind a pluggable provider; OpenBao or encrypted local store for self-hosted). WP 0.4 now also depends on `A-01` and `D-05`. |
 | 2026-12-18 | v1.6: product owner approved the architecture specification (WP 0.8) and the acceptance criteria with BW-1 (WP 0.11). |
 | 2026-12-18 | v1.5: WP 0.11 drafted: [`ACCEPTANCE_CRITERIA.md`](./ACCEPTANCE_CRITERIA.md) with measurable criteria per stage, the release-gate schedule, a proposed benchmark workload (BW-1) and the evidence template in `evidence/`. Awaiting product-owner approval. |
 | 2026-12-18 | v1.4: WP 0.10 Done: PostgreSQL schema for all 15 §3.8 areas with forced RLS, composite tenant foreign keys, four database roles, migration runner and a 13-test isolation suite (pooled connections, service role, fail-closed, idempotency race) passing on PostgreSQL 16. WP 0.8: architecture specification v0.1 written for review. |
