@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v2.2 (2026-12-18).
+> **Status:** Living document, v2.3 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1882,6 +1882,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v2.3: staging slice of WP 0.2 live on DEPLOYPRO (`flyttmail-staging.deploypro.us`): the prototype from `prototype/Dockerfile`, SQLite on a persistent volume, delivery set to `log` so nothing is sent from DEPLOYPRO's IP. The MTA stays on its own Hetzner dedicated server (ADR-006). `C-05` in progress. |
 | 2026-12-18 | v2.2: WP 0.4 code done: `packages/shared-security` with the secret-provider interface, `OpenBaoProvider` and `LocalSecretStore`, and a repository secret scan; 27/27 tests, the OpenBao ones against a real OpenBao 2.7.4 server. WP 0.4 text updated to ADR-006 (no AWS). Production OpenBao waits for `A-04`. |
 | 2026-12-18 | v2.1: **ADR-006** (§6.0.1) accepted: FlyttMail runs on its own Hetzner servers and sends mail itself from Stage 1 (Postfix on dedicated servers), superseding the ADR-005 rows *Initial delivery* and *SMTP infrastructure*. `D-06` revised to OpenBao on Hetzner (no AWS); `D-05` location revised to Hetzner EU (Helsinki proposed), EU/EEA-only residency unchanged. WP 1.5 now builds own delivery (MTA, warm-up, DSN bounces); `A-04`/`A-08`/`I-04` move to Stage 1; `A-01`/`A-02` only if new item `D-23` keeps a fallback relay. Risks recorded: Hetzner port 25 policy, zero IP reputation. |
 | 2026-12-18 | v2.0: `D-05` decided: `eu-north-1` (Stockholm) for every managed-cloud data service, with EU/EEA-only residency including backups and DR; sub-processors outside the EU/EEA need PO approval. WP 0.4 now waits only on `A-01`. |
