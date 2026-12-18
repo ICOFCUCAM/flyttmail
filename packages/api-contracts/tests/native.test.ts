@@ -16,7 +16,7 @@ before(async () => {
 });
 after(() => mock.close());
 
-const SAMPLE_PATH_VALUES: Record<string, string> = { id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', email: 'do-not-mail@acme.example' };
+const SAMPLE_PATH_VALUES: Record<string, string> = { id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', delivery_id: '6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', email: 'do-not-mail@acme.example' };
 
 for (const operation of contract.operations) {
   test(`${operation.method.toUpperCase()} ${operation.path} (${operation.id}): example request conforms and gets the example response`, async () => {

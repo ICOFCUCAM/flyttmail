@@ -72,7 +72,7 @@ settings as the delivery worker ([`packages/warmup`](../../packages/warmup/READM
 ## Webhooks (WP 2.3)
 
 Contract operations `createWebhook`, `listWebhooks`, `getWebhook`, `updateWebhook`, `deleteWebhook`,
-`rotateWebhookSecret` and `listWebhookDeliveries`. Deliveries are created by the database with each event (migration
+`rotateWebhookSecret`, `listWebhookDeliveries`, and `replayWebhookDelivery` (contract v1.1). Deliveries are created by the database with each event (migration
 0006) and made by the webhook worker ([`services/webhook-worker`](../../services/webhook-worker/README.md)), which
 signs them with Standard Webhooks, retries them for about 27 hours and keeps the delivery log this API shows.
 
@@ -84,6 +84,7 @@ signs them with Standard Webhooks, retries them for about 27 hours and keeps the
 | `DELETE /v1/webhooks/{id}` | Deletes the endpoint, its deliveries, then its secrets in the store |
 | `POST /v1/webhooks/{id}/rotate-secret` | A new secret, shown once; the previous one keeps signing beside it for 24 hours (**proposed**, WP 2.4), so receivers can switch without a gap. Rotating again inside the overlap drops the oldest secret at once |
 | `GET /v1/webhooks/{id}/deliveries` | The delivery log, newest first: event, type, status (`pending`, `retrying`, `succeeded`, `failed`), attempts, last status code and error, next attempt |
+| `POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay` | Contract v1.1. A `succeeded` or `failed` delivery goes again: back to `pending` with 0 attempts, the same body and `webhook-id`, signed afresh. One still `pending` or `retrying` is `409 invalid_state` (`reason_code` `delivery_in_progress`). A security event `webhook.replayed` with the previous status |
 
 - **URLs.** `https` only, at most 2048 characters, no credentials or fragment, and not `localhost`, `*.localhost`,
   `*.internal`, `*.local`, a dotless name or a private or reserved address (`422`). The worker checks the resolved
@@ -92,8 +93,8 @@ signs them with Standard Webhooks, retries them for about 27 hours and keeps the
 - Creating, changing, deleting, rotating and replaying are security events (`webhook.created`, `webhook.updated`,
   `webhook.deleted`, `webhook.secret_rotated`, `webhook.replayed`); the secret is never in them.
 
-Replay is an operator route for now (`ADMIN_TOKEN`); the customer operation is proposed for contract v1.1 and waits for
-the product owner's approval.
+Operator replay routes (`ADMIN_TOKEN`) remain for support; unlike the customer operation they also restart a delivery
+that is still retrying.
 
 | Operation | Behaviour |
 |-----------|-----------|
@@ -151,7 +152,7 @@ delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN
 skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-91 tests in six suites.
+92 tests in six suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -195,7 +196,7 @@ contract (`packages/api-contracts`).
   out, `delivery_uncertain` not reconciled, complaints about unsent mail, no audit row, hard bounces suppressed for
   one stream only, no token check, an outage acknowledged as processed, no size limit, case-sensitive ids, and an
   `X-Flyttmail-Id` that is not a UUID trusted.
-- `webhooks.test.ts` (WP 2.3, 15 tests): endpoints conforming to the contract (the secret shown once, in the secret
+- `webhooks.test.ts` (WP 2.3, 16 tests): endpoints conforming to the contract (the secret shown once, in the secret
   store and not the database, removed with the endpoint); URL and event validation (`http`, `localhost`, private,
   link-local and metadata addresses, `.internal`, dotless hosts, credentials, unknown and repeated events), the plan
   feature, the endpoint limit, sending keys, other tenants, and no secret store (`503`); fan-out only to subscribed,
@@ -203,12 +204,14 @@ contract (`packages/api-contracts`).
   a delivery to an HTTPS receiver verified with the `standardwebhooks` library against the contract's payload schema
   (`webhook-id` the event id, To and Cc but never Bcc in `to`, no internal fields), the delivery log and its paging;
   bounce details and message-level events (`recipient` `""`); retries with jitter, the same bytes and `webhook-id`
-  even after the message changed, failed after the last attempt, and both replays (one delivery, and every failed one
-  of an endpoint, with `since`); timeouts, refused connections and redirects; hosts that resolve to private addresses
+  even after the message changed, failed after the last attempt, and both operator replays (one delivery, and every
+  failed one of an endpoint, with `since`); the customer replay of contract v1.1 (succeeded and failed deliveries
+  sent again with the same body and `webhook-id`, `409` while in progress, other endpoints and tenants `404`, sending
+  keys `403`); timeouts, refused connections and redirects; hosts that resolve to private addresses
   never called; rotation (both signatures during the overlap, then the new one only; a second rotation removes the
   oldest secret); disabled and deleted endpoints; three workers at once delivering each once, and a lapsed lease taken
   again; a replay winning over a stale result; a secret-store outage not counted as an attempt, and a vanished event.
-  Mutation checks, together with the worker's own tests, each caught (47): no `SKIP LOCKED`, disabled endpoints or
+  Mutation checks, together with the worker's own tests, each caught (53): no `SKIP LOCKED`, disabled endpoints or
   deliveries not yet due claimed, no lease, no replay guard, the payload rebuilt on each attempt, internal errors
   counted, the previous secret ignored or still signing after it expired, the delivery id as `webhook-id`, `3xx` as
   success, no attempt limit, no jitter, the wrong backoff step, the address check off or only on the first address,
@@ -217,7 +220,8 @@ contract (`packages/api-contracts`).
   sent, the wrong `message_id`, `http`, private, dotless or `.internal` URLs accepted, unknown events accepted, no plan
   check, no endpoint limit, secrets left in the store on delete or on a second rotation, no overlap, the secret shown
   by `GET`, replay keeping the attempts, replay-failed ignoring `since` or replaying successes, fan-out ignoring the
-  subscription, the enabled flag or the tenant, `accepted` announced, and the body stored as `jsonb`.
+  subscription, the enabled flag or the tenant, `accepted` announced, and the body stored as `jsonb`; and for the customer replay: any state replayable, the endpoint not checked, the
+  attempts kept, `409` answered as `404`, no security event, and the service role used instead of the tenant's.
 - `warmup.test.ts` (WPs 1.5, 5.4 part, 20 tests): the daily limit reserved and settled; 30 concurrent senders of 10
   recipients against a limit of 200 (exactly 20 sent); per-provider limits and health (Gmail, a Workspace domain by
   MX, the MX cache); IP pools by most room; per-pool health from bounce events (soft bounces not counted); the own

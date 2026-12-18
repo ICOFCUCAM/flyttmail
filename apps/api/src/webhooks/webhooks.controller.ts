@@ -47,14 +47,20 @@ export class WebhooksController {
   deliveries(@Auth() auth: AuthContext, @Param('id') id: string, @Query() query: Record<string, unknown>) {
     return this.hooks.deliveries(auth, id, query);
   }
+
+  @Post(':id/deliveries/:deliveryId/replay')
+  @HttpCode(200)
+  replay(@Auth() auth: AuthContext, @Param('id') id: string, @Param('deliveryId') deliveryId: string) {
+    return this.hooks.replay(auth, id, deliveryId);
+  }
 }
 
 const DELIVERY = 'id, organization_id, event_id, event_type, status, attempts, last_status_code, last_error, next_attempt_at, created_at';
 
 /**
- * Operator replay (WP 2.3): a delivery is sent again, as it was first built and signed afresh, with the same
- * webhook-id so receivers that already have it drop it. Not in the public contract yet: a customer-facing replay
- * operation needs contract v1.1 (product-owner approval).
+ * Operator replay (WP 2.3), for support: a delivery is sent again, as it was first built and signed afresh, with the
+ * same webhook-id so receivers that already have it drop it. Unlike the customer operation (contract v1.1,
+ * replayWebhookDelivery) it also restarts a delivery that is still retrying.
  */
 @Public()
 @UseGuards(AdminGuard)

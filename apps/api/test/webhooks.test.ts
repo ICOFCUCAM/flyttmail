@@ -1,4 +1,5 @@
-// Signed webhooks (WP 2.3): endpoints through the API (contract operations createWebhook … listWebhookDeliveries),
+// Signed webhooks (WP 2.3): endpoints through the API (contract operations createWebhook … listWebhookDeliveries, and
+// replayWebhookDelivery of contract v1.1),
 // deliveries created by the database with the event, and the webhook worker posting them to an HTTPS receiver,
 // signed with Standard Webhooks and checked with the standardwebhooks library, with retries, the delivery log,
 // secret rotation and operator replay.
@@ -303,6 +304,60 @@ describe('FlyttMail signed webhooks (WP 2.3)', { skip }, () => {
       assert.equal(at(e.path).at(-1)!.body, tries[0]!.body);
       assert.equal((await api.admin('POST', `/admin/webhook-deliveries/${randomUUID()}/replay`)).status, 404);
       assert.equal((await api.call('POST', `/admin/webhook-deliveries/${row.id}/replay`, { token: o.token })).status, 401, 'operators only');
+    } finally {
+      hook.answer = () => ({ status: 200 });
+    }
+  });
+
+  test('customer replay (contract v1.1): succeeded and failed deliveries again; in progress 409; scope and tenants', async () => {
+    const o = await sender();
+    const e = await endpoint(o, ['email.sent']);
+    await sent(o, { to: ['ok@example.org', 'bad@example.org'] });
+    await forEndpoint(e.id);
+    hook.answer = (r) => (JSON.parse(r.body).data.recipient === 'bad@example.org' ? { status: 500 } : { status: 200 });
+    try {
+      await runOnce(deps({ maxAttempts: 1 }));
+      const rows = await deliveries(e.id);
+      const ok = rows.find((r) => r.status === 'succeeded')!;
+      const bad = rows.find((r) => r.status === 'failed')!;
+      const firstBody = at(e.path).find((g) => JSON.parse(g.body).data.recipient === 'ok@example.org')!.body;
+      const replay = (id: string, token = o.token, endpointId = e.id) => api.call('POST', `/v1/webhooks/${endpointId}/deliveries/${id}/replay`, { token });
+
+      const r1 = await replay(ok.id);
+      assert.equal(r1.status, 200, JSON.stringify(r1.body));
+      api.conforms('replayWebhookDelivery', 200, r1.body);
+      assert.deepEqual([r1.body.id, r1.body.status, r1.body.attempts, r1.body.last_status_code, r1.body.last_error], [ok.id, 'pending', 0, null, null]);
+      const again = await replay(ok.id);
+      assert.equal(again.status, 409, 'a delivery already queued again is in progress');
+      api.conforms('replayWebhookDelivery', 409, again.body);
+      assert.deepEqual([again.body.error.code, again.body.error.details[0].reason_code], ['invalid_state', 'delivery_in_progress']);
+      assert.equal((await replay(bad.id)).status, 200);
+
+      hook.answer = () => ({ status: 200 });
+      assert.equal(await runOnce(deps()), 2);
+      const resent = at(e.path).filter((g) => JSON.parse(g.body).data.recipient === 'ok@example.org');
+      assert.equal(resent.length, 2);
+      assert.equal(resent[1]!.body, firstBody, 'the same body');
+      assert.equal(resent[1]!.headers['webhook-id'], resent[0]!.headers['webhook-id'], 'the same webhook-id');
+      new Webhook(e.secret).verify(resent[1]!.body, resent[1]!.headers);
+      assert.ok((await deliveries(e.id)).every((r) => r.status === 'succeeded'));
+      assert.deepEqual(
+        (await sql("SELECT details->>'by' AS by, details->>'previous_status' AS prev FROM flyttmail.security_events WHERE organization_id = $1 AND type = 'webhook.replayed' ORDER BY created_at", [o.id])).rows.map((r) => `${r.by}:${r.prev}`),
+        ['customer:succeeded', 'customer:failed'],
+      );
+
+      // Another endpoint's path, another organization, a sending key, unknown and malformed ids.
+      const other = await endpoint(o, ['email.sent']);
+      assert.equal((await replay(ok.id, o.token, other.id)).status, 404);
+      const stranger = await sender();
+      assert.equal((await replay(ok.id, stranger.token)).status, 404);
+      const key = await api.call('POST', '/v1/api-keys', { token: o.token, body: { name: 'send', permission: 'sending' } });
+      assert.equal((await replay(ok.id, key.body.token)).status, 403);
+      const missing = await replay(randomUUID());
+      assert.equal(missing.status, 404);
+      api.conforms('replayWebhookDelivery', 404, missing.body);
+      assert.equal((await replay('nope')).status, 404);
+      assert.equal((await deliveries(e.id)).filter((r) => r.status === 'pending').length, 0, 'none of those queued anything');
     } finally {
       hook.answer = () => ({ status: 200 });
     }

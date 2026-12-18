@@ -10,7 +10,8 @@ import { objectBody, pageQuery, UUID, type Page } from '../common/validate.ts';
 import type { ApiConfig } from '../config.ts';
 import { CONFIG, Database } from '../database.ts';
 
-// Webhook endpoints and their delivery log (WP 2.3; contract operations createWebhook … listWebhookDeliveries).
+// Webhook endpoints and their delivery log (WP 2.3; contract operations createWebhook … listWebhookDeliveries, and
+// replayWebhookDelivery of contract v1.1).
 // Signing secrets go to the secret store (S-09); the database keeps only their references, and the API never reads a
 // secret back: it is shown once, on creation and on rotation. Deliveries are made by services/webhook-worker.
 
@@ -265,6 +266,32 @@ export class WebhooksService {
         'delivery of this endpoint',
         presentDelivery,
       );
+    });
+  }
+
+  /**
+   * Contract v1.1 replayWebhookDelivery: a succeeded or failed delivery goes again, with the body and webhook-id of
+   * its first attempt (the worker signs it afresh). One still pending or retrying is already on its way: 409.
+   */
+  replay(auth: AuthContext, id: string, deliveryId: string) {
+    if (!UUID.test(id) || !UUID.test(deliveryId)) throw notFound('Webhook delivery');
+    return this.db.tenant(auth.organizationId, async (c) => {
+      const d = (
+        await c.query<DeliveryRow & { previous: string }>(
+          `WITH old AS (SELECT id, status FROM webhook_deliveries WHERE id = $2 AND endpoint_id = $1 FOR UPDATE)
+           UPDATE webhook_deliveries d SET status = 'pending', attempts = 0, next_attempt_at = now(), last_error = NULL, last_status_code = NULL, delivered_at = NULL
+           FROM old WHERE d.id = old.id AND old.status IN ('succeeded', 'failed')
+           RETURNING d.id, d.event_id, d.event_type, d.status, d.attempts, d.last_status_code, d.last_error, d.next_attempt_at, d.created_at, old.status AS previous`,
+          [id, deliveryId],
+        )
+      ).rows[0];
+      if (!d) {
+        const state = (await c.query<{ status: string }>('SELECT status FROM webhook_deliveries WHERE id = $2 AND endpoint_id = $1', [id, deliveryId])).rows[0];
+        if (!state) throw notFound('Webhook delivery');
+        throw new ApiError(409, 'invalid_state', `The delivery is ${state.status}: it will be sent without a replay`, [{ reason_code: 'delivery_in_progress', message: 'only succeeded and failed deliveries can be replayed' }]);
+      }
+      await securityEvent(c, auth.organizationId, 'webhook.replayed', 'info', { webhook_id: id, delivery_ids: [deliveryId], previous_status: d.previous, by: 'customer' });
+      return presentDelivery(d);
     });
   }
 

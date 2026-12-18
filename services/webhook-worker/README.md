@@ -105,10 +105,10 @@ request, an untrusted certificate, a `302` returned and not followed, and a time
 through the API and the delivery worker to a signed delivery, retries, rotation and replay, are in
 [`apps/api/test/webhooks.test.ts`](../../apps/api/test/webhooks.test.ts) (see the API README).
 
-## Not yet
+## Replay and what is not built yet
 
-- The customer replay operation (`POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay`) is proposed for contract
-  v1.1: a new operation in the approved contract v1.0 needs the product owner's approval; until then replay is an operator route on the API.
+- Replay: customers replay one delivery with `POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay` (contract v1.1,
+  approved 2026-12-18); bulk replay of an endpoint's failed deliveries is an operator route on the API.
 - Disabling an endpoint automatically after days of failures, and telling the customer, comes with notifications.
 - The Resend-compatible webhook payloads (`/api/resend/v1`, WP 2.2) are built from the same deliveries when that
   surface is built.

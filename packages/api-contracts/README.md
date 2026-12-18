@@ -5,12 +5,13 @@ The API contracts of FlyttMail, and the contract tests generated from them.
 - **Work package:** WP 0.9 ([Implementation Register](../../docs/IMPLEMENTATION_REGISTER.md))
 - **Acceptance criteria:** AC-2.16 (contract tests for `/v1` and `/api/resend/v1`); prepares AC-2.04 (the official
   Resend Node.js SDK works unchanged)
-- **Status:** contract v1.0, **approved** by the product owner on 2026-12-18. Nothing serves these APIs yet. WP 2.1 builds the native API against
+- **Status:** contract v1.1, **approved** by the product owner on 2026-12-18 (v1.0 the same day; v1.1 adds
+  `replayWebhookDelivery`, WP 2.3). Nothing serves these APIs yet. WP 2.1 builds the native API against
   `flyttmail-v1.yaml`, and WP 2.7 builds the Resend-compatible namespace against `resend-v1.yaml`.
 
 | File | What it is |
 |------|------------|
-| [`openapi/flyttmail-v1.yaml`](openapi/flyttmail-v1.yaml) | Native API, `/v1`. OpenAPI 3.1: 22 paths, 35 operations, webhook payload, error shape |
+| [`openapi/flyttmail-v1.yaml`](openapi/flyttmail-v1.yaml) | Native API, `/v1`. OpenAPI 3.1: 23 paths, 36 operations, webhook payload, error shape |
 | [`openapi/resend-v1.yaml`](openapi/resend-v1.yaml) | Resend-compatible namespace, `/api/resend/v1` (plan §3.6, Layer A). OpenAPI 3.1: 16 paths, 29 operations, 2 webhook payloads, Resend's error shape |
 | [`src/contract.ts`](src/contract.ts) | Loads a contract and builds validators, the example list and a mock server from it |
 | [`tests/spec.test.ts`](tests/spec.test.ts) | Document checks: validity, completeness, examples against schemas, consistency with the database |
@@ -77,10 +78,11 @@ Approved by the product owner on 2026-12-18 with contract v1.0. Changing one nee
 **Proposed values to confirm in WP 2.4:** the webhook secret-rotation overlap (24 h) and the receiver timestamp
 tolerance (5 min). These are marked **proposed** in the documents.
 
-**Proposed for v1.1 (needs the product owner's approval, not in the contract yet):** a customer replay operation,
-`POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay`, which sends one delivery again with the same body and
-`webhook-id`. WP 2.3 built replay as an operator route on the API (`/admin/webhook-deliveries/{id}/replay`); the
-customer operation is a thin wrapper once approved. Being a new operation, it is additive (CD-08).
+**v1.1 (approved by the product owner on 2026-12-18):** `replayWebhookDelivery`,
+`POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay`. It queues a `succeeded` or `failed` delivery again with the
+body and `webhook-id` of its first attempt (CD-05), signed afresh; a delivery still `pending` or `retrying` is `409
+invalid_state`. A new operation, so additive (CD-08). The operator routes of WP 2.3 (`/admin/webhook-deliveries/{id}/replay`,
+`/admin/webhooks/{id}/replay-failed`) remain for support.
 
 ## Mapping notes (Resend namespace → FlyttMail model)
 
