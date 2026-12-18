@@ -11,7 +11,8 @@
     "prototype",
     "database",
     "tests",
-    "packages/api-contracts"
+    "packages/api-contracts",
+    "packages/shared-security"
   ],
   "scripts": {
     "test": "turbo run test",

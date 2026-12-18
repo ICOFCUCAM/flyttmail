@@ -1,0 +1,19 @@
+{
+  "name": "@flyttmail/shared-security",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Secret providers (OpenBao, encrypted local store), envelope encryption and secret references (WP 0.4).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}

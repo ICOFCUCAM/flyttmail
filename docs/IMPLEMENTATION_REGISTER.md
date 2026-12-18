@@ -84,7 +84,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 0.1 | 1–4 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | — | `D-01`, `D-02` | Claude | Done | 2026-12-18: npm workspaces + Turborepo; `npx turbo run test typecheck` → 2/2 tasks pass, prototype 18/18 tests |
 | 0.2 | 1–4 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | — | `C-01`, `C-05`, `I-01`, `I-02`, `I-03` | Claude | Blocked (onboarding) | — |
 | 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
-| 0.4 | 1–4 | Secret management in place | — | `A-04`, `D-06` | Claude | Blocked (onboarding) | ADR-006: OpenBao on Hetzner. The provider interface, the encrypted local store and the OpenBao provider can be built and tested now (OpenBao runs locally); production deployment needs `A-04` |
+| 0.4 | 1–4 | Secret management in place | — | `A-04`, `D-06` | Claude | In progress | 2026-12-18: code done in [`packages/shared-security/`](../packages/shared-security/README.md): provider interface, secret references, `OpenBaoProvider` (KV v2, transit with context-bound derived keys, AppRole) and `LocalSecretStore` (AES-256-GCM file); repository secret scan. 27/27 tests pass, the OpenBao ones against a real OpenBao 2.7.4 server under a least-privilege AppRole policy. **Remaining:** the production OpenBao node on Hetzner (needs `A-04`; unseal method under `S-09`) |
 | 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
 | 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (FlyttMail); waiting on `L-06`, `B-07` |
 | 0.7 | 1–4 | Private repository | 0.6 | `A-10`, `D-02` | Claude | In progress | 2026-12-18: layout created, prototype moved to `prototype/`, tests pass. Open: make the repo private (`A-10`); porting follows in Stage 1 |
@@ -194,6 +194,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | WP 0.4 in progress: secret providers built and tested (27/27, incl. a real OpenBao 2.7.4); production OpenBao waits for `A-04`. |
 | 2026-12-18 | ADR-006: own Hetzner servers and own sending from Stage 1; secrets in OpenBao. WP 0.4 now needs `A-04` (not `A-01`/`D-05`); WP 1.5 is now own delivery (MTA, warm-up, DSN bounces); new item `D-23`. WPs 5.1–5.3 keep the scale-out parts. |
 | 2026-12-18 | `D-05` decided: `eu-north-1` (Stockholm), EU/EEA-only data residency. WP 0.4 now waits only on `A-01`. |
 | 2026-12-18 | WP 0.9 Done: API contracts v1.0 and decisions CD-01–CD-08 approved by the PO. |
