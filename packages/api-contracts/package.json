@@ -5,6 +5,9 @@
   "type": "module",
   "description": "OpenAPI contracts for the FlyttMail /v1 API and the Resend-compatible /api/resend/v1 namespace (WP 0.9).",
   "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/contract.ts"
+  },
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",

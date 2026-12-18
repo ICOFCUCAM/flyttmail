@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v3.2 (2026-12-18).
+> **Status:** Living document, v3.3 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1882,6 +1882,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v3.3: WP 1.1 started: the NestJS + PostgreSQL API in `apps/api/` (NestJS 12 on Fastify). Accounts, API keys, Bearer authentication by key hash, scopes, organization suspend and close, per-key rate limits from the plan, and daily and monthly quotas that hold under concurrent sends. Tenant isolation is enforced by row-level security on every request. Proposed plan limits (daily emails, requests per second, domains) in migration `0002` wait on `B-01`. The contract now documents `429 rate_limited` on every authenticated operation, not only sends: an additive correction, since every request is rate-limited. Rate limits are per process until Redis (WP 1.9). Not deployed yet: staging runs the prototype until PostgreSQL hosting (`I-01`). |
 | 2026-12-18 | v3.2: Dedicated IPs (part of WP 5.4, ahead of Stage 5). An operator can dedicate an IP pool to an account on a plan with `dedicated_ip`. That account sends only from its own pools and no other account uses them; a full dedicated pool waits or overflows rather than spilling into the shared pools. Guarded: plan check, one owner per pool, the last shared pool stays shared, and no plan downgrade while assigned. The NestJS port carries `ip_pool_accounts`. |
 | 2026-12-18 | v3.1: CI on GitHub Actions for every push and pull request (WP 0.3). All tests and type checks run against PostgreSQL 16 and OpenBao, and the run fails if any test is skipped, so AC-1.06 tenant isolation now has CI evidence. The mail-server end-to-end test and the staging image build run too. Deploy from CI waits on a DEPLOYPRO token (`A-07`). |
 | 2026-12-18 | v3.0: Per-IP warm-up pools. Each sending IP has its own limits, including the Gmail/Microsoft/Yahoo ones, and is judged only on the mail it sent. The worker picks the pool with the most room; the MTA sends from that IP through a Postfix transport per IP, chosen by the `X-Flyttmail-Pool` header and removed before delivery. An unknown pool is deferred, never sent from another IP. The NestJS port also carries `emails.ip_pool`. Dedicated IPs for one customer stay in Stage 5. |

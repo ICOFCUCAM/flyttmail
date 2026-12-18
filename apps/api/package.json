@@ -1,0 +1,29 @@
+{
+  "name": "@flyttmail/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FlyttMail API: NestJS modular monolith on PostgreSQL (WP 1.1 onwards).",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/apps/api/src/main.js",
+    "test": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 'dist/apps/api/test/*.test.js'",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@flyttmail/database": "*",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-fastify": "^12.7.3",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@flyttmail/api-contracts": "*",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

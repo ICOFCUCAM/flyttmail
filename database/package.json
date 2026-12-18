@@ -6,7 +6,8 @@
   "description": "FlyttMail PostgreSQL schema, migration runner and tenant-context helper (WP 0.10).",
   "license": "UNLICENSED",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "migrate": "node --disable-warning=ExperimentalWarning src/migrate-cli.ts",

@@ -1,0 +1,20 @@
+{
+  // NestJS needs legacy decorators with type metadata, which Node's type stripping cannot run, so this
+  // package is compiled. rootDir is the repository root because the workspace packages it imports
+  // (@flyttmail/database, @flyttmail/api-contracts) are TypeScript sources; at run time Node loads those
+  // packages' own .ts files, so their compiled copies under dist/ are not used.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "../..",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

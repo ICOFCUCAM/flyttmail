@@ -155,6 +155,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /emails/batch:
     post:
       tags: [Emails]
@@ -244,6 +245,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     patch:
       tags: [Emails]
       operationId: rescheduleEmail
@@ -271,6 +273,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /emails/{id}/cancel:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -290,6 +293,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /emails/{id}/events:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -315,6 +319,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /domains:
     post:
       tags: [Domains]
@@ -358,6 +363,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [Domains]
       operationId: listDomains
@@ -388,6 +394,7 @@ paths:
                     records: []
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /domains/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -416,6 +423,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     patch:
       tags: [Domains]
       operationId: updateDomain
@@ -453,6 +461,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     delete:
       tags: [Domains]
       operationId: deleteDomain
@@ -468,6 +477,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /domains/{id}/verify:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -499,6 +509,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api-keys:
     post:
       tags: [API keys]
@@ -548,6 +559,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [API keys]
       operationId: listApiKeys
@@ -569,6 +581,7 @@ paths:
                   - { object: api_key, id: dacf4072-4119-4d88-932f-6202748ac7c8, name: Production, prefix: fm_live_ab12, permission: sending, domain_id: null, status: active, expires_at: null, created_at: '2026-12-18T10:15:02.123Z', last_used_at: '2026-12-18T11:00:00.000Z' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api-keys/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -588,6 +601,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /webhooks:
     post:
       tags: [Webhooks]
@@ -622,6 +636,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [Webhooks]
       operationId: listWebhooks
@@ -643,6 +658,7 @@ paths:
                   - { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, url: 'https://hooks.acme.example/flyttmail', events: [email.delivered], enabled: true, created_at: '2026-12-18T10:15:02.123Z' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /webhooks/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -660,6 +676,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     patch:
       tags: [Webhooks]
       operationId: updateWebhook
@@ -688,6 +705,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     delete:
       tags: [Webhooks]
       operationId: deleteWebhook
@@ -702,6 +720,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /webhooks/{id}/rotate-secret:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -727,6 +746,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /webhooks/{id}/deliveries:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -752,6 +772,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /templates:
     post:
       tags: [Templates]
@@ -783,6 +804,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [Templates]
       operationId: listTemplates
@@ -804,6 +826,7 @@ paths:
                   - { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, name: welcome, subject: 'Welcome, {{name}}', html: '<p>Hi {{name}}</p>', text: null, variables: [], version: 2, created_at: '2026-12-18T10:15:02.123Z', updated_at: '2026-12-18T10:20:00.000Z' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /templates/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -821,6 +844,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     patch:
       tags: [Templates]
       operationId: updateTemplate
@@ -851,6 +875,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     delete:
       tags: [Templates]
       operationId: deleteTemplate
@@ -866,6 +891,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /templates/{id}/versions:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -887,6 +913,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /templates/{id}/preview:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -922,6 +949,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /suppressions:
     get:
       tags: [Suppressions]
@@ -944,6 +972,7 @@ paths:
                   - { object: suppression, email: bounced@acme.example, reason: hard_bounce, source_message_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, created_at: '2026-12-18T10:15:05.000Z' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     post:
       tags: [Suppressions]
       operationId: addSuppression
@@ -969,6 +998,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /suppressions/{email}:
     parameters:
       - name: email
@@ -996,6 +1026,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /events:
     post:
       tags: [Events]
@@ -1059,6 +1090,7 @@ paths:
                 usage: { emails_this_month: 1234, emails_today: 56 }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 webhooks:
   event:
     post:

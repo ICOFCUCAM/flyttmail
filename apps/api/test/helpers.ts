@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { createHarness, adminUrl, type Harness } from '@flyttmail/database/testing';
+import { CONTRACTS, formatErrors, jsonContent, loadContract, type Contract } from '@flyttmail/api-contracts';
+import { createApp } from '../src/app.ts';
+import type { ApiConfig } from '../src/config.ts';
+
+/** Without a PostgreSQL superuser URL these tests cannot run; they say so (and CI fails on the skip). */
+export const skip = adminUrl ? false : 'DATABASE_ADMIN_URL not set: the API is NOT verified in this run';
+
+export const ADMIN_TOKEN = 'test-admin-token-0123456789abcdef0123';
+
+export interface Api {
+  app: NestFastifyApplication;
+  harness: Harness;
+  contract: Contract;
+  call(method: string, url: string, opts?: { token?: string; body?: unknown; raw?: string; headers?: Record<string, string> }): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
+  admin(method: string, url: string, body?: unknown): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
+  /** A new organization on a plan, with its first full-access key. */
+  org(plan?: string, name?: string): Promise<{ id: string; token: string; keyId: string }>;
+  /** Asserts that a response matches the contract's schema for this operation and status. */
+  conforms(operationId: string, status: number, body: unknown): void;
+  close(): Promise<void>;
+}
+
+export async function startApi(): Promise<Api> {
+  const harness = await createHarness({ appPoolSize: 5 });
+  // The same pools as production: login roles that switch to flyttmail_app / flyttmail_service.
+  const config: ApiConfig = {
+    port: 0,
+    host: '127.0.0.1',
+    databaseUrl: harness.urls.app,
+    databaseAppRole: 'flyttmail_app',
+    serviceDatabaseUrl: harness.urls.service,
+    databaseServiceRole: 'flyttmail_service',
+    adminToken: ADMIN_TOKEN,
+    tokenEnvironment: 'test',
+    bodyLimitBytes: 1024 * 1024,
+  };
+  const app = await createApp(config).catch(async (err) => {
+    await harness.close();
+    throw err;
+  });
+  const contract = await loadContract(CONTRACTS.native);
+  const call: Api['call'] = async (method, url, opts = {}) => {
+    const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+    if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+    let payload: string | undefined = opts.raw;
+    if (opts.body !== undefined) payload = JSON.stringify(opts.body);
+    if (payload !== undefined && !headers['content-type']) headers['content-type'] = 'application/json';
+    const res = await app.inject({ method: method as 'GET', url, headers, payload });
+    let body: any = res.body;
+    try {
+      body = res.json();
+    } catch {}
+    return { status: res.statusCode, body, headers: res.headers };
+  };
+  const admin: Api['admin'] = (method, url, body) => call(method, url, { token: ADMIN_TOKEN, body });
+  return {
+    app,
+    harness,
+    contract,
+    call,
+    admin,
+    async org(plan = 'business', name = 'Acme') {
+      const r = await admin('POST', '/admin/organizations', { name, plan });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return { id: r.body.organization.id, token: r.body.api_key.token, keyId: r.body.api_key.id };
+    },
+    conforms(operationId, status, body) {
+      const op = contract.operations.find((o) => o.id === operationId);
+      assert.ok(op, `no operation ${operationId} in the contract`);
+      const res = op.op.responses[String(status)];
+      assert.ok(res, `${operationId} documents no ${status} response`);
+      const validate = contract.validator(jsonContent(res)!.schema);
+      assert.ok(validate(body), `${operationId} ${status} does not match the contract: ${formatErrors(validate)}\n${JSON.stringify(body)}`);
+    },
+    async close() {
+      await app.close();
+      await harness.close();
+    },
+  };
+}

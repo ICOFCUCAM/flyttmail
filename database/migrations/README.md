@@ -8,3 +8,5 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   `../bootstrap/roles.sql` (run once per cluster by a superuser, before migrations). Apply with
   `DATABASE_URL=… npm run migrate --workspace @flyttmail/database` as `flyttmail_owner`. Applied files must never be
   edited: the runner refuses a changed checksum; add a new numbered file instead.
+- `0002_plan_limits.sql` (WP 1.1): fills in the plans' daily email limits, requests per second and domain counts,
+  and makes `rate_per_second` required. The values are **proposed** until pricing is decided (`B-01`).

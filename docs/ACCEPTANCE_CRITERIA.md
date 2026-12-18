@@ -211,7 +211,7 @@ The Implementation Register links the record in the work package's evidence colu
 | Criterion | Status |
 |-----------|--------|
 | AC-1.06 Tenant isolation | Passes in CI on every push since 2026-12-18 (13/13, PostgreSQL 16, full migration set, no skip; CI fails on any skipped test): [first run](https://github.com/ICOFCUCAM/flyttmail/actions/runs/50355655944). Meets the criterion; acceptance is the PO's call |
-| AC-1.05 Prototype tests | 18 prototype tests pass in `prototype/`; porting to the new stack is Stage 1 work |
+| AC-1.05 Prototype tests | 18 prototype tests pass in `prototype/`; porting to the new stack is Stage 1 work. 2026-12-18: auth, API keys and quotas ported (WP 1.1): 12 tests in `apps/api/test/` against NestJS + PostgreSQL. They will move to or be mirrored in `tests/integration` when the criterion is checked |
 
 ## 7. Approval
 
