@@ -30,7 +30,7 @@ owner's action · `PO + Claude` = needs both.
 
 | Stage | Weeks | WPs | Ready | Blocked (onboarding) | Onboarding items to make Ready |
 |-------|-------|----:|------:|---------------------:|-------------------------------|
-| 1 — Core infrastructure | 1–4 | 20 | 0 | 11 | `A-01`, `A-02`, `A-07`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `D-06`, `D-10`, `I-01`, `I-02`, `I-03`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
+| 1 — Core infrastructure | 1–4 | 20 | 0 | 11 | `A-04`, `A-07`, `A-08`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `D-06`, `D-10`, `D-23`, `I-01`, `I-02`, `I-03`, `I-04`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
 | 2 — Developer platform | 5–8 | 14 | 0 | 10 | `A-03`, `A-09`, `D-07`, `D-10`, `D-12`, `D-13`, `D-14`, `D-15`, `I-02`, `L-05`, `N-03`, `S-03`, `S-05` |
 | 3 — Commercial email platform | 9–12 | 13 | 0 | 9 | `B-01`, `B-02`, `D-04`, `D-16`, `D-22`, `I-03`, `L-02`, `L-04`, `L-07`, `L-09`, `S-07` |
 | 4 — Security and intelligence | 13–16 | 10 | 0 | 5 | `A-05`, `A-06`, `C-07`, `C-08`, `C-09`, `D-19`, `I-05`, `I-09`, `N-04` |
@@ -43,8 +43,10 @@ These onboarding items, in the Onboarding Register, must reach `Ready` before St
 
 | Item | Owner | Status (2026-12-17) | Needed by |
 |------|-------|--------|-----------|
-| `A-01` | PO | Open | Phase 1 |
-| `A-02` | PO | Open | Phase 1 |
+| `A-04` | PO | Open | Phase 0 (first blocker, ADR-006) |
+| `A-08` | PO | Open | Phase 1 |
+| `I-04` | PO | Open | Phase 1 |
+| `D-23` | PO | Open | Phase 1 |
 | `A-07` | PO | Open | Phase 0 |
 | `A-10` | PO | Open | Phase 0 |
 | `B-03` | PO | Open | Phase 1 |
@@ -82,7 +84,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 0.1 | 1–4 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | — | `D-01`, `D-02` | Claude | Done | 2026-12-18: npm workspaces + Turborepo; `npx turbo run test typecheck` → 2/2 tasks pass, prototype 18/18 tests |
 | 0.2 | 1–4 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | — | `C-01`, `C-05`, `I-01`, `I-02`, `I-03` | Claude | Blocked (onboarding) | — |
 | 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
-| 0.4 | 1–4 | Secret management in place | — | `A-01`, `D-05`, `D-06` | Claude | Blocked (onboarding) | `D-06` and `D-05` (`eu-north-1`) decided 2026-12-18; the provider interface and local provider can be built now, the AWS provider needs only `A-01` |
+| 0.4 | 1–4 | Secret management in place | — | `A-04`, `D-06` | Claude | Blocked (onboarding) | ADR-006: OpenBao on Hetzner. The provider interface, the encrypted local store and the OpenBao provider can be built and tested now (OpenBao runs locally); production deployment needs `A-04` |
 | 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
 | 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (FlyttMail); waiting on `L-06`, `B-07` |
 | 0.7 | 1–4 | Private repository | 0.6 | `A-10`, `D-02` | Claude | In progress | 2026-12-18: layout created, prototype moved to `prototype/`, tests pass. Open: make the repo private (`A-10`); porting follows in Stage 1 |
@@ -94,7 +96,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 1.2 | 1–4 | Domains: DKIM generation, DNS records, verification job (re-check every 24h) | — | `N-01`, `N-02` | Claude | Blocked (onboarding) | — |
 | 1.3 | 1–4 | Send API: single, batch, idempotency, validation, content screening | 1.1 | — | Claude | Waiting (WPs) | — |
 | 1.4 | 1–4 | Templates with versions and preview | — | `D-04` | Claude | Blocked (onboarding) | — |
-| 1.5 | 1–4 | SES adapter in production mode | — | `A-01`, `A-02`, `S-01`, `S-02` | Claude | Blocked (onboarding) | — |
+| 1.5 | 1–4 | Own delivery: Postfix MTA on Hetzner, warm-up, DSN bounces (ADR-006; SES only if `D-23`) | — | `A-04`, `A-08`, `I-04`, `N-01`, `D-23` | Claude | Blocked (onboarding) | Pulled forward from WPs 5.1–5.3 on 2026-12-18 |
 | 1.6 | 1–4 | First internal tenant (one group application) live on EIP | — | `B-03` | PO + Claude | Blocked (onboarding) | — |
 | 1.7 | 1–4 | Security baseline (§5.1) | — | `I-08`, `S-09` | Claude | Blocked (onboarding) | — |
 | 1.8 | 1–4 | Message logs | 1.3 | — | Claude | Waiting (WPs) | — |
@@ -192,6 +194,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | ADR-006: own Hetzner servers and own sending from Stage 1; secrets in OpenBao. WP 0.4 now needs `A-04` (not `A-01`/`D-05`); WP 1.5 is now own delivery (MTA, warm-up, DSN bounces); new item `D-23`. WPs 5.1–5.3 keep the scale-out parts. |
 | 2026-12-18 | `D-05` decided: `eu-north-1` (Stockholm), EU/EEA-only data residency. WP 0.4 now waits only on `A-01`. |
 | 2026-12-18 | WP 0.9 Done: API contracts v1.0 and decisions CD-01–CD-08 approved by the PO. |
 | 2026-12-18 | WP 0.9 in progress: API contracts v1.0 draft (native and Resend-compatible), 487/487 contract tests pass; awaiting PO approval of CD-01–CD-08. Stage 1 has no Ready row left: the remaining rows wait on onboarding items. |

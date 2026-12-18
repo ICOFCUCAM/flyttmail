@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v2.0 (2026-12-18).
+> **Status:** Living document, v2.1 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1237,8 +1237,8 @@ confirmed by the product owner on 2026-12-18 (`D-01`). A change to any row now n
 | Queue | Redis + BullMQ | §6 | — |
 | Frontend | Next.js | §2.1 | — |
 | Email rendering | React Email | §2.3 | `D-04` (visual builder) |
-| Initial delivery | Amazon SES + provider abstraction | ADR-001, §3.7 | `D-05` (region) |
-| SMTP infrastructure | Postfix, progressively introduced | ADR-001 Option B, WP 5.1 | — |
+| Initial delivery | ~~Amazon SES + provider abstraction~~ **Superseded by ADR-006 (§6.0.1):** own MTA on Hetzner from Stage 1; provider abstraction kept | ADR-001, §3.7 | `D-23` (fallback relay) |
+| SMTP infrastructure | ~~Postfix, progressively introduced~~ **Superseded by ADR-006:** Postfix on Hetzner dedicated servers from Stage 1 | ADR-001 Option B, WP 1.5, WP 5.1 | `A-08`, `I-04` |
 | Compatibility | Resend-compatible API | ADR-002, §3.6 | `D-10` |
 | Security | OPALAVA integration | §5 | `D-19` |
 | Backend integration | Optional BAUTA integration | §6 BAUTA decision | `C-01` |
@@ -1249,6 +1249,37 @@ confirmed by the product owner on 2026-12-18 (`D-01`). A change to any row now n
 | Ownership | Proprietary, closed-source | ADR-002 | — |
 
 *"These decisions fit the broader architecture you have established for BAUTA, OPALAVA and DEPLOYPRO."*
+
+### 6.0.1 ADR-006: own infrastructure on Hetzner, own sending from Stage 1 (supersedes two ADR-005 rows)
+
+**Status:** accepted by the product owner on 2026-12-18. Supersedes the ADR-005 rows *Initial delivery* and *SMTP
+infrastructure*; the other 14 rows stay frozen.
+
+**Decision.**
+
+1. **Hosting.** The managed cloud runs on servers FlyttMail operates on **Hetzner** in the EU: API, workers,
+   PostgreSQL, Redis, object storage, monitoring and the MTA nodes. Location: **Helsinki proposed** as primary
+   (closest to the Nordics), a German Hetzner location for backups and disaster recovery; confirm with `D-05`.
+2. **Sending.** FlyttMail delivers mail **itself from Stage 1**, through Postfix MTA nodes on Hetzner with port 25
+   egress, static IPs and PTR records. This brings the core of WP 5.1 forward into WP 1.5. The `EmailTransport`
+   abstraction (§3.7) stays, so SES or another relay can still be configured, but none is required.
+3. **Secrets.** **OpenBao** (open-source Vault fork) on a dedicated FlyttMail server holds DKIM keys, webhook
+   secrets and credentials, with transit encryption for envelope keys. It replaces AWS KMS + Secrets Manager in
+   `D-06` and is the same provider the self-hosted edition uses.
+
+**Consequences and risks** (the product owner chose this knowing them):
+
+- **Port 25.** Hetzner blocks outgoing ports 25 and 465 on new **cloud** servers; an unblock can be requested after
+  a month and a paid invoice, and requests for bulk sending have been refused (reported by users, not confirmed
+  with Hetzner). The MTA nodes should therefore be **dedicated servers**, and `A-08` must be raised now.
+- **IP reputation starts at zero.** New IPs need weeks of warm-up before full volume (WP 5.2's warm-up controls move
+  into Stage 1). Internal group tenants (`B-03`) are the warm-up traffic; commercial volume waits until the
+  reputation gates of §8.8 pass.
+- **Bounce and complaint handling** can no longer rely on SES notifications: DSN parsing on `bounces.*` (part of
+  WP 5.3) and feedback-loop enrolment (`A-06` Microsoft SNDS/JMRP, `A-05` Google Postmaster Tools) move to Stage 1.
+- **Recommended, not decided:** keep one relay (SES or another) configured as a fallback for the first weeks of
+  warm-up, through the existing transport abstraction. Open as `D-23`.
+- **No AWS dependency** remains for Phase 0. `A-01`/`A-02` are needed only if `D-23` keeps a relay.
 
 ### 6.1 Requirements from the three operating models
 
@@ -1514,7 +1545,7 @@ the product owner.
 | 1.2 | Domains: DKIM generation, DNS records, verification job (re-check every 24h) | `N-01`, `N-02` |
 | 1.3 | Send API: single, batch, idempotency, validation, content screening | 1.1 |
 | 1.4 | Templates with versions and preview; React Email engine | `D-04` |
-| 1.5 | SES adapter in production mode; SNS feedback endpoint | `A-01`, `A-02`, `S-01`, `S-02` |
+| 1.5 | **Own delivery (ADR-006, pulled forward from WP 5.1–5.3):** Postfix MTA on Hetzner dedicated servers behind the `EmailTransport` interface; static IPs with PTR = HELO; TLS; IP warm-up schedule and per-provider rate limits; DSN bounce parsing on `bounces.*`; feedback loops. SES adapter only if `D-23` keeps a relay | `A-04`, `A-08`, `I-04`, `N-01`, `D-23` |
 | 1.6 | First internal tenant (one group application) live on EIP | `B-03` |
 | 1.7 | **Security baseline (§5.1):** TLS for every endpoint; encryption at rest for the database, backups and object storage; envelope encryption for DKIM private keys and webhook secrets; Postgres row-level security by tenant; input validation retained from the prototype | `S-09`, `I-08` |
 | 1.8 | **Message logs:** per-message record with status, recipients, provider, attempts and event timeline; list and search API (prototype: `GET /v1/emails/:id`, `/v1/activity`) | 1.3 |
@@ -1807,14 +1838,18 @@ Tracked as `D-*` rows in the register.
 
 - **`D-10` Resend compatibility scope:** the official **Node.js SDK, major version 6** (`resend` 6.48.0 current on
   npm on 2026-12-18) is certified for the Stage 2 launch; then Python, then PHP and the others, one per release.
-- **`D-06` Secret store:** **AWS KMS + AWS Secrets Manager** (`eu-north-1`, `D-05`) for the managed cloud, behind a
-  pluggable provider; self-hosted installs use OpenBao or an encrypted local store.
-- **`D-05` Region and residency:** **`eu-north-1` (Stockholm)** for SES, PostgreSQL, Redis, object storage, logs, KMS
-  and Secrets Manager. **EU/EEA only:** mail content, recipient data, logs, backups and the disaster-recovery copy
+- **`D-06` Secret store (revised the same day by ADR-006):** **OpenBao** on a FlyttMail server on Hetzner, behind a
+  pluggable provider; self-hosted installs use OpenBao or an encrypted local store. Replaces AWS KMS + Secrets Manager.
+- **ADR-006 Own infrastructure:** Hetzner hosting and own sending (Postfix) from Stage 1 (§6.0.1).
+- **`D-05` Region and residency (location revised by ADR-006):** Hetzner EU, **Helsinki proposed** as primary and a
+  German location for backups/DR (replaces `eu-north-1`). **EU/EEA only:** mail content, recipient data, logs, backups and the disaster-recovery copy
   stay in EU/EEA regions; a sub-processor outside the EU/EEA needs PO approval (input to the DPA, `L-03`).
 
 **Still open, most blocking first:**
 
+0. **`A-04` Hetzner account** and **`A-08` port 25 unblock / dedicated MTA servers**: now the first blockers of
+   Stage 1 (ADR-006). Also confirm the Helsinki location (`D-05`) and decide `D-23` (keep a fallback relay during
+   IP warm-up?).
 1. **`A-10` Make `ICOFCUCAM/flyttmail` private.** It is **public** today, so the prototype and this plan (pricing,
    strategy, security design) are readable by anyone, which conflicts with the frozen "proprietary, closed-source"
    baseline. GitHub: Settings → General → Danger Zone → Change visibility. Unblocks WP 0.7.
@@ -1847,6 +1882,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v2.1: **ADR-006** (§6.0.1) accepted: FlyttMail runs on its own Hetzner servers and sends mail itself from Stage 1 (Postfix on dedicated servers), superseding the ADR-005 rows *Initial delivery* and *SMTP infrastructure*. `D-06` revised to OpenBao on Hetzner (no AWS); `D-05` location revised to Hetzner EU (Helsinki proposed), EU/EEA-only residency unchanged. WP 1.5 now builds own delivery (MTA, warm-up, DSN bounces); `A-04`/`A-08`/`I-04` move to Stage 1; `A-01`/`A-02` only if new item `D-23` keeps a fallback relay. Risks recorded: Hetzner port 25 policy, zero IP reputation. |
 | 2026-12-18 | v2.0: `D-05` decided: `eu-north-1` (Stockholm) for every managed-cloud data service, with EU/EEA-only residency including backups and DR; sub-processors outside the EU/EEA need PO approval. WP 0.4 now waits only on `A-01`. |
 | 2026-12-18 | v1.9: API contracts v1.0 and contract decisions CD-01–CD-08 approved by the product owner; WP 0.9 Done. |
 | 2026-12-18 | v1.8: WP 0.9 drafted. API contracts v1.0 (draft) in `packages/api-contracts/`: native `/v1` (35 operations, the 13 message states of §3.4, `202 accepted`) and `/api/resend/v1` (29 operations covering every §3.6 Layer A capability). Both surfaces sign webhooks with Standard Webhooks, the scheme the Resend SDK verifies. The documents hold webhook payloads and error shapes; contract decisions CD-01–CD-08 await PO approval. The 487 generated contract tests pass, including the official Resend Node.js SDK 6.48.0 run unchanged against a contract-generated mock. They do not replace the reference run against Resend in WP 2.7 (`A-09`). The package README lists the prototype's differences from the contract, found by reading the code. |

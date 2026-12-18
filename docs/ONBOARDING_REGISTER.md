@@ -20,7 +20,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | Category | Items | Ready |
 |----------|------:|------:|
-| D — Decisions | 22 | 6 |
+| D — Decisions | 23 | 5 |
 | A — Accounts and access | 10 | 0 |
 | S — Secrets and credentials | 9 | 0 |
 | I — Infrastructure | 10 | 0 |
@@ -39,8 +39,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-02 | Repository for production code | CI, deploys, code sharing | Phase 0 | PO | Ready | 2026-12-18: the existing `ICOFCUCAM/flyttmail`, made private (`A-10`) and restructured to the Blueprint B §15 layout; prototype moved to `prototype/` (replaces the earlier new-repository choice) |
 | D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **FlyttMail** (replaces NkongMail). Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
-| D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Ready | 2026-12-18: **`eu-north-1` (Stockholm)** for SES sending, PostgreSQL, Redis, object storage, logs, AWS KMS and Secrets Manager in the managed cloud. **Residency: EU/EEA only**: customer mail content, recipient data, logs, backups and the disaster-recovery copy stay in EU/EEA regions; any sub-processor outside the EU/EEA needs PO approval (feeds the DPA, `L-03`). The DR region is to be chosen within the EU/EEA (WP 5.x) |
-| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Ready | 2026-12-18: **AWS KMS** (envelope encryption) + **AWS Secrets Manager** in `eu-north-1` (`D-05`), for the managed cloud; pluggable provider so self-hosted installs use OpenBao or an encrypted local store. Secrets are referenced as e.g. `aws-sm:flyttmail/prod/ses-smtp` |
+| D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | In progress | 2026-12-18, revised the same day by ADR-006: **Hetzner EU**, Helsinki **proposed** as primary and a German location for backups/DR (location to confirm); replaces `eu-north-1`. Earlier text: `eu-north-1` (Stockholm) for every managed-cloud data service. **Residency: EU/EEA only**: customer mail content, recipient data, logs, backups and the disaster-recovery copy stay in EU/EEA regions; any sub-processor outside the EU/EEA needs PO approval (feeds the DPA, `L-03`). The DR region is to be chosen within the EU/EEA (WP 5.x) |
+| D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Ready | 2026-12-18, revised the same day by ADR-006: **OpenBao** on a FlyttMail server on Hetzner (transit engine for envelope encryption), behind a pluggable provider; self-hosted installs use OpenBao or an encrypted local store. Secrets are referenced as e.g. `openbao:flyttmail/prod/dkim/<domain>`. Replaces AWS KMS + Secrets Manager |
 | D-07 | Data retention: how long to keep email bodies, events and logs per plan | Storage cost, GDPR | Phase 2 | PO | Open | Suggest 30 days of content, 13 months of events. Blueprint B §8.3: configurable retention, especially for self-hosted enterprise; never keep raw content indefinitely (WP 2.14) |
 | D-08 | Launch order: which group applications move to EIP first | Phase 1 internal tenant | Phase 1 | PO | Open | See `B-03` |
 | D-09 | Self-hosted edition: licensing model (annual per installation, volume tiers, perpetual plus support?), enforcement (signed offline licence file), release timing | Self-hosted operating model (WP 4.7) | Phase 4 | PO | Open | Blueprint B: **annual licence**; tiers Starter $499, Professional $1,499, Business $3,499 per year, Enterprise Private custom (plan §9.2); entitlements per tier still to define |
@@ -51,6 +51,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-16 | "Preview across email clients" (Blueprint B §6.2): build our own rendering farm, or license an inbox-preview API (for example Litmus or Email on Acid) | Template Studio (WP 3.8) | Phase 3 | PO | Open | Licensing is faster; building avoids per-preview cost |
 | D-17 | Support-ticket targets for inbound email (Blueprint B §6.5): which helpdesk systems to connect first (for example Zendesk, Freshdesk, Jira Service Management, or a group product) | Inbound Email Engine (WP 5.3) | Phase 5 | PO | Open | |
 | D-14 | Default delivery policies: message types (transactional, marketing, system) and the routes permitted for each; default transport order; cost policies offered to tenants (cheapest, balanced, best deliverability); geographic/regulatory rules | Transport selection engine (WP 4.3), plan §3.7 | Phase 4 | PO | Open | Recommended: keep marketing off the transactional SES pool from day one |
+| D-23 | Keep a fallback relay (SES or another provider) configured during own-IP warm-up? | Deliverability while new Hetzner IPs have no reputation (ADR-006) | Phase 1 | PO | Open | Recommended: yes, for the first weeks; needs `A-01`/`A-02` if SES |
 | D-18 | Stage 5 ordering: DEPLOYPRO self-hosted edition (weeks 17–20) before private SMTP (weeks 21–24) as the Blueprint B §11 schedule says, or own SMTP first as §17's sequence says | Phase 4/5 sequencing | Phase 4 | PO | Ready | 2026-12-18: self-hosted edition first (weeks 17–20), then own SMTP (weeks 21–24). Start port 25 (`A-08`) and IPs (`I-04`) early |
 | D-19 | Security policy engine: severity rules; which enforcement actions are automatic and which need human approval; reason codes and default expiry; failure policy while OPALAVA is unavailable | Enforcement (WP 4.4), availability rule (plan §4.1) | Phase 4 | PO + OPALAVA | Open | Recommended: key-scoped rate-limit/suspend automatic with expiry; tenant-wide block needs approval; local rules continue during an OPALAVA outage |
 | D-20 | When Kubernetes is "justified" (Blueprint B §10): criteria for moving from Docker Compose to Kubernetes; multi-region timing | Infrastructure | Phase 4 | PO | Open | Suggest: when more than one worker node per role or multi-region is needed |
@@ -62,16 +63,16 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
-| A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Phase 0 | PO | Open | Also hosts KMS and Secrets Manager (`D-06`), so needed in Phase 0 |
+| A-01 | AWS account (organisation account for EIP) with billing set up | Amazon SES as initial delivery | Only if `D-23` | PO | Open | Not needed since ADR-006 (own sending on Hetzner, OpenBao for secrets) unless `D-23` keeps SES as a fallback relay |
 | A-02 | SES production access (out of the sandbox) in the chosen region, with a sending-quota increase request | The sandbox only sends to verified addresses | Phase 1 | PO | Open | AWS review takes about 1 business day; it asks how bounces and complaints are handled (answer: plan §5 and §7) |
 | A-03 | Second provider account; Blueprint B §5 names **Postmark** ("Postmark / other providers": alternative provider integration) | Transport abstraction and failover (WP 2.6) | Phase 2 | PO | Open | Alternatives: Mailgun, a second SES region |
-| A-04 | Hetzner account (projects for staging and production) | Infrastructure | Phase 0 | PO | Open | |
+| A-04 | Hetzner account (projects for staging and production) | All managed-cloud infrastructure, incl. MTA nodes and OpenBao (ADR-006) | Phase 0 | PO | Open | First blocker of Stage 1. Port 25 is usually unblocked only after a month and a paid invoice, so open it now |
 | A-05 | Google Postmaster Tools, with the platform's sending domains verified | Gmail reputation monitoring | Phase 4 | PO | Open | |
 | A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
 | A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
 | A-09 | A Resend account (test plan is enough) with a verified test domain | Reference side of the compatibility test suite (record real Resend behaviour); testing the migration toolkit | Phase 2 | PO | Open | Test use only; key stored per `D-06` |
 | A-10 | Make `ICOFCUCAM/flyttmail` private (it is public today), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | GitHub: Settings → General → Danger Zone → Change visibility. Then Claude restructures the repo (WP 0.7) |
-| A-08 | Hetzner port 25 egress unblock request for MTA servers | Own SMTP delivery | Phase 5 | PO | Open | Blocked by default on new cloud servers; request early |
+| A-08 | Hetzner port 25 egress for MTA servers: dedicated servers, or an unblock request for cloud servers | Own SMTP delivery from Stage 1 (ADR-006) | Phase 1 | PO | Open | Blocked by default on new cloud servers; unblock possible after a month and a paid invoice, and bulk-sending requests have been refused (user reports). Prefer dedicated servers for MTA nodes |
 
 ## S — Secrets and credentials
 
@@ -96,7 +97,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | I-01 | Postgres database owned by EIP for staging and production | Primary data store | Phase 0 | PO | Open | Hosting per `D-11` (BAUTA-operated infrastructure is optional) |
 | I-02 | Redis (managed or on Hetzner) for staging and production | BullMQ queues | Phase 0 | PO | Open | Persistence (AOF) enabled |
 | I-03 | S3-compatible object storage bucket owned by EIP | Attachments, raw message archive | Phase 1 | PO | Open | BAUTA "approved file storage" is an optional integration (`C-03`) |
-| I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 5 | PO | Open | |
+| I-04 | Static IPv4 addresses for MTA nodes, with PTR records = HELO hostname | Own SMTP (deliverability requirement #4) | Phase 1 | PO | Open | Moved to Stage 1 by ADR-006 |
 | I-05 | ClickHouse (managed or self-hosted) | Analytics at volume | Phase 4 | PO | Open | |
 | I-07 | Container registry and release signing for distributable images (self-hosted and private editions) | Customers install signed releases | Phase 4 | PO + Claude | Open | |
 | I-08 | Host hardening baseline: hardened OS images, firewalls, private networks between planes, SSH policy, patching; applied by DeployPro | Blueprint B §7.1 infrastructure security (WP 1.7) | Phase 1 | PO | Open | |
