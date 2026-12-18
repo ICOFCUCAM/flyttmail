@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS emails (
   last_error TEXT,
   message_id TEXT,
   provider TEXT,
+  ip_pool TEXT,
   idempotency_key TEXT,
   created_at TEXT NOT NULL,
   sent_at TEXT
@@ -266,6 +267,9 @@ export function openDatabase(path: string): DB {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // Columns added after a table first shipped (CREATE TABLE IF NOT EXISTS leaves old tables as they are).
+  const emailColumns = (db.prepare('PRAGMA table_info(emails)').all() as { name: string }[]).map((c) => c.name);
+  if (!emailColumns.includes('ip_pool')) db.exec('ALTER TABLE emails ADD COLUMN ip_pool TEXT');
   return db;
 }
 

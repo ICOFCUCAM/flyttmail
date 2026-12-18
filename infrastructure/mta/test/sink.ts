@@ -29,7 +29,8 @@ async function dkim(raw: Buffer): Promise<string> {
 const server = new SMTPServer({
   authOptional: true,
   hideDSN: true, // like most large providers: Postfix then reports "relayed"
-  onRcptTo(a, _s, cb) {
+  onRcptTo(a, s, cb) {
+    console.log(`rcpt ${a.address} from ${s.remoteAddress} helo ${s.hostNameAppearsAs}`);
     if (a.address.toLowerCase() === 'gone@inbox.test') return cb(Object.assign(new Error('5.1.1 <gone@inbox.test>: user unknown'), { responseCode: 550 }));
     cb();
   },
@@ -41,7 +42,7 @@ const server = new SMTPServer({
       const file = join(dir, `msg-${++n}.eml`);
       writeFileSync(file, raw);
       const result = await dkim(raw).catch((e) => `error: ${(e as Error).message}`);
-      writeFileSync(`${file}.json`, JSON.stringify({ mailFrom: session.envelope.mailFrom && session.envelope.mailFrom.address, rcptTo: session.envelope.rcptTo.map((r) => r.address), tls: Boolean(session.secure), dkim: result }));
+      writeFileSync(`${file}.json`, JSON.stringify({ mailFrom: session.envelope.mailFrom && session.envelope.mailFrom.address, rcptTo: session.envelope.rcptTo.map((r) => r.address), tls: Boolean(session.secure), remote: session.remoteAddress, helo: session.hostNameAppearsAs, dkim: result }));
       cb();
     });
   },

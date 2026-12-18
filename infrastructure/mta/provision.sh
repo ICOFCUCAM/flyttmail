@@ -31,6 +31,7 @@ INET_PROTOCOLS="${INET_PROTOCOLS:-ipv4}"
 ADMIN_SSH_CIDRS="${ADMIN_SSH_CIDRS:-}"
 ACME_EMAIL="${ACME_EMAIL:-}"
 SUBMISSION_USER="${SUBMISSION_USER:-flyttmail}"
+IP_POOLS="${IP_POOLS:-}"
 
 [[ "$MTA_HOSTNAME" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "MTA_HOSTNAME must be a lower-case FQDN"
 [[ "$MTA_OPS_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "MTA_OPS_EMAIL is not an address"
@@ -38,6 +39,24 @@ SUBMISSION_USER="${SUBMISSION_USER:-flyttmail}"
 ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$'
 for ip in $APP_SOURCE_IPS $ADMIN_SSH_CIDRS; do [[ "$ip" =~ $ipv4_re ]] || die "not an IPv4 address or CIDR: $ip"; done
 [ "$test_mode" = 1 ] || [ -n "$ACME_EMAIL" ] || die "set ACME_EMAIL (account address for the Let's Encrypt certificate)"
+# IP_POOLS: one entry per sending IP, "name,IPv4,HELO name[,IPv6]", separated by spaces. The names
+# are FlyttMail's WARMUP_IP_POOLS; each IP's reverse DNS must be its HELO name.
+fqdn_re='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
+pool_names=" "
+for entry in $IP_POOLS; do
+  IFS=, read -r p_name p_ip p_helo p_ip6 p_extra <<<"$entry"
+  [[ "$p_name" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "IP_POOLS: bad pool name in $entry (lower-case letters, digits and -, starting with a letter)"
+  [[ "$p_ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "IP_POOLS: $p_name needs an IPv4 address"
+  [[ "$p_helo" =~ $fqdn_re ]] || die "IP_POOLS: $p_name needs a HELO name (a lower-case FQDN, the reverse DNS of $p_ip)"
+  [ -z "$p_ip6" ] || [[ "$p_ip6" =~ ^[0-9a-f:]+$ ]] || die "IP_POOLS: $p_name: $p_ip6 is not a lower-case IPv6 address"
+  [ -z "$p_extra" ] || die "IP_POOLS: too many fields in $entry"
+  [[ "$pool_names" != *" $p_name "* ]] || die "IP_POOLS: $p_name is named twice"
+  pool_names+="$p_name "
+  if [ "$test_mode" != 1 ]; then
+    ip -o addr show | grep -qF " $p_ip/" || die "IP_POOLS: $p_ip ($p_name) is not an address of this host"
+    [ -z "$p_ip6" ] || ip -o addr show | grep -qF " $p_ip6/" || die "IP_POOLS: $p_ip6 ($p_name) is not an address of this host"
+  fi
+done
 
 # --- Packages -------------------------------------------------------------------
 export DEBIAN_FRONTEND=noninteractive
@@ -91,6 +110,7 @@ for f in relay_domains sender_access; do install -m 0644 "$files/$f" "/etc/postf
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/transport.in" > /etc/postfix/flyttmail/transport
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/recipient_access.in" > /etc/postfix/flyttmail/recipient_access
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/submission_header_checks.in" > /etc/postfix/flyttmail/submission_header_checks
+install -m 0644 "$files/smtp_header_checks" /etc/postfix/flyttmail/smtp_header_checks
 # Local additions (e.g. test transports) survive re-provisioning.
 [ -r /etc/postfix/flyttmail/transport.local ] && cat /etc/postfix/flyttmail/transport.local >> /etc/postfix/flyttmail/transport
 : > /etc/postfix/flyttmail/submission_clients
@@ -101,7 +121,33 @@ done
 
 # master.cf: replace the managed block, keep the distribution's own entries.
 sed -i '/^# --- FlyttMail (managed by provision.sh) ---$/,/^# --- end FlyttMail ---$/d' /etc/postfix/master.cf
-cat "$files/master.cf.append" >> /etc/postfix/master.cf
+# IP pools: the API names the pool in X-Flyttmail-Pool; the submission cleanup sends the message to
+# that pool's transport (FILTER), which binds to the pool's IP and says its HELO name. A pool name the
+# host does not know defers the message (4xx), so a settings mismatch never sends from the wrong IP.
+pool_master=""
+for entry in $IP_POOLS; do
+  IFS=, read -r p_name p_ip p_helo p_ip6 _ <<<"$entry"
+  echo "/^X-Flyttmail-Pool:[[:space:]]*${p_name}[[:space:]]*\$/   FILTER fm-pool-${p_name}:" >> /etc/postfix/flyttmail/submission_header_checks
+  pool_master+="fm-pool-${p_name} unix -  -       n       -       -       smtp
+  -o syslog_name=postfix/fm-pool-${p_name}
+  -o smtp_bind_address=${p_ip}
+  -o smtp_helo_name=${p_helo}
+"
+  if [ -n "$p_ip6" ]; then
+    pool_master+="  -o smtp_bind_address6=${p_ip6}
+"
+  else
+    # No IPv6 address for this pool: never fall back to the host's default IPv6 source.
+    pool_master+="  -o inet_protocols=ipv4
+"
+  fi
+done
+# header_checks has no DEFER (an unknown action is only logged, and the mail would go out from the
+# default IP); REJECT with a 4.x.x status answers 451, so the API keeps the email and retries it.
+echo '/^X-Flyttmail-Pool:/   REJECT 4.3.0 unknown IP pool on this MTA (IP_POOLS)' >> /etc/postfix/flyttmail/submission_header_checks
+{ sed '$d' "$files/master.cf.append"; printf '%s' "$pool_master"; tail -n 1 "$files/master.cf.append"; } >> /etc/postfix/master.cf
+# Test only (test/e2e.sh): pool mail goes to the test receiver instead of the recipient domain's MX.
+if [ "$test_mode" = 1 ] && [ -n "${POOL_TEST_NEXTHOP:-}" ]; then postconf -e "default_filter_nexthop = $POOL_TEST_NEXTHOP"; fi
 
 # Ops aliases.
 touch /etc/aliases

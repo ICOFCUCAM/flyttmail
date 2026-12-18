@@ -34,10 +34,11 @@ MTA_HOSTNAME=mta.flyttmail.test
 MTA_OPS_EMAIL=ops@ops.inbox.test
 APP_SOURCE_IPS="127.0.0.1"
 INET_PROTOCOLS=ipv4
+IP_POOLS="ip1,127.0.0.2,mta1.flyttmail.test ip2,127.0.0.3,mta2.flyttmail.test"
 EOF
 mkdir -p /etc/postfix/flyttmail
 echo '/@([a-z0-9-]+\.)*inbox\.test$/   smtp:[127.0.0.1]:2526' > /etc/postfix/flyttmail/transport.local
-MTA_TEST_MODE=1 SKIP_APT="${SKIP_APT:-0}" "$repo/infrastructure/mta/provision.sh" "$work/mta.env" || { echo "provision failed"; exit 1; }
+MTA_TEST_MODE=1 POOL_TEST_NEXTHOP='[127.0.0.1]:2526' SKIP_APT="${SKIP_APT:-0}" "$repo/infrastructure/mta/provision.sh" "$work/mta.env" || { echo "provision failed"; exit 1; }
 check "postfix is running" postfix status
 user="flyttmail@mta.flyttmail.test"
 pw="$(cat /etc/flyttmail/submission-password)"
@@ -51,6 +52,8 @@ cd "$repo/prototype"
 export DATABASE_PATH="$work/api.db" OUTBOX_DIR="$work/outbox" PORT=$api_port HOST=127.0.0.1 PUBLIC_URL="$api"
 export SIGNING_SECRET="$(openssl rand -hex 32)" ADMIN_TOKEN="$(openssl rand -hex 32)" ALLOW_UNVERIFIED_DOMAINS=true
 export DELIVERY_PROVIDERS=smtp SMTP_HOST=127.0.0.1 SMTP_PORT=587 SMTP_USER="$user" SMTP_PASS="$pw"
+# Two sending IPs, each warmed up on its own; the MTA sends from the one the API names.
+export WARMUP_PROVIDERS=smtp WARMUP_IP_POOLS=ip1,ip2
 export SMTP_REQUIRE_TLS=true SMTP_CA_FILE=/etc/flyttmail/tls/cert.pem SMTP_DSN=true HELO_HOSTNAME=api.flyttmail.test WORKER_INTERVAL_MS=300
 # FlyttMail's own DKIM key (second signature), generated as an operator would.
 node --disable-warning=ExperimentalWarning src/cli.ts dkim-keygen mail.flyttmail.test fm1 "$work/platform-dkim.pem" | sed -n 's/^Publish:  \([^ ]*\)  TXT  "\(.*\)"$/\1 \2/p' > "$work/platform-dkim.txt"
@@ -89,6 +92,9 @@ eml="$(grep -l "^Subject: e2e ok" "$work"/sink/msg-*.eml | head -n1)"
 check "API server address removed from Received headers" sh -c "! grep -qi 'ESMTPSA' '$eml'"
 dkim="$(echo "$meta" | json o.dkim)"
 if [ "$dkim" = "pass (d=acme.test), pass (d=mail.flyttmail.test)" ]; then ok "both DKIM signatures survive the MTA: $dkim"; else bad "DKIM: $dkim"; fi
+check "IP pools: the first email left from ip1's address with ip1's HELO name" sh -c "echo '$meta' | grep -q '\"remote\":\"127.0.0.2\",\"helo\":\"mta1.flyttmail.test\"'"
+check "IP pools: the second email left from ip2 (the pool with more room)" grep -q "rcpt gone@inbox.test from 127.0.0.3 helo mta2.flyttmail.test" "$work/sink.log"
+check "IP pools: the pool header is removed before delivery" sh -c "! grep -qi '^X-Flyttmail-Pool' '$eml'"
 
 # --- 4. What the MTA must refuse ----------------------------------------------------------
 sw() { swaks --server 127.0.0.1 --helo e2e.test --timeout 10 --suppress-data "$@" </dev/null 2>&1; }
@@ -106,6 +112,8 @@ r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password wrong-
 check "port 587: wrong password is refused" grep -q "535" <<<"$r"
 r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --from ceo@acme.test --to someone@example.com)"
 check "port 587: sender that is not a VERP return path is refused" grep -q "Sender address rejected" <<<"$r"
+r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --from "bounce+em_x@bounces.acme.test" --to someone@inbox.test --header 'X-Flyttmail-Pool: ip9')"
+check "port 587: a pool this MTA does not have is deferred (4xx), never sent from another IP" grep -qE "(<\*\*|<~\*) +451 4\.3\.0 unknown IP pool" <<<"$r"
 other_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -n "$other_ip" ] && [ "$other_ip" != 127.0.0.1 ]; then
   r="$(swaks --server "$other_ip" --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --helo e2e.test --from "bounce+em_x@bounces.acme.test" --to someone@example.com --suppress-data </dev/null 2>&1)"

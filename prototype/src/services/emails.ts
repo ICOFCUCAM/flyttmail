@@ -66,6 +66,7 @@ export interface EmailRow {
   last_error: string | null;
   message_id: string | null;
   provider: string | null;
+  ip_pool: string | null;
   idempotency_key: string | null;
   created_at: string;
   sent_at: string | null;
@@ -73,7 +74,7 @@ export interface EmailRow {
 
 const MAX_RECIPIENTS = MAX_RECIPIENTS_PER_EMAIL;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version', 'feedback-id', 'x-flyttmail-id']);
+const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version', 'feedback-id', 'x-flyttmail-id', 'x-flyttmail-pool']);
 
 export function publicEmail(e: EmailRow) {
   return {

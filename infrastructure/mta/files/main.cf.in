@@ -47,6 +47,8 @@ smtp_tls_security_level = may
 smtp_tls_loglevel = 1
 smtp_tls_CApath = /etc/ssl/certs
 smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+# The API's IP pool header (X-Flyttmail-Pool) is for this host only; not part of the DKIM signature.
+smtp_header_checks = regexp:/etc/postfix/flyttmail/smtp_header_checks
 
 # Queue: retry for 3 days (as Resend and SES do); "delayed" DSN after 4 hours.
 maximal_queue_lifetime = 3d

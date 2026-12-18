@@ -1,0 +1,2 @@
+# Removed from every message this host sends on: the API's choice of sending IP (IP_POOLS).
+/^X-Flyttmail-Pool:/   IGNORE

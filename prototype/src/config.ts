@@ -45,7 +45,16 @@ export interface WarmupSettings {
   groups: ('gmail' | 'microsoft' | 'yahoo')[];
   /** Each group's schedule and target are this share of the total's. */
   groupShare: number;
+  /**
+   * Sending IPs of the own MTA, each warmed up on its own (WARMUP_IP_POOLS). Every pool has the
+   * limits above to itself; the MTA sends each email from the IP its X-Flyttmail-Pool header names
+   * (infrastructure/mta, IP_POOLS). Empty: one pool, 'own', for the MTA's single IP.
+   */
+  ipPools: string[];
 }
+
+/** Names of IP pools: also Postfix transport names (fm-<name>) on the MTA. */
+export const IP_POOL_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 
 /** Most recipients one email may have (services/emails.ts). The first warm-up day must fit one email. */
 export const MAX_RECIPIENTS_PER_EMAIL = 50;
@@ -192,6 +201,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       minUsedShare: 0.5,
       groups: (env.WARMUP_GROUPS ?? 'gmail,microsoft,yahoo').split(',').map((g) => g.trim()).filter((g) => g && g !== 'none') as WarmupSettings['groups'],
       groupShare: Number(env.WARMUP_GROUP_SHARE ?? 0.5),
+      ipPools: (env.WARMUP_IP_POOLS ?? '').split(',').map((p) => p.trim()).filter(Boolean),
     },
     platformDkim: loadPlatformDkim(env),
     ...overrides,
@@ -226,6 +236,14 @@ function validateWarmup(config: Config, env: NodeJS.ProcessEnv): void {
     if (!['gmail', 'microsoft', 'yahoo'].includes(g)) throw new Error(`WARMUP_GROUPS: unknown mailbox provider "${g}" (use gmail, microsoft, yahoo or none)`);
   }
   if (!(w.groupShare > 0 && w.groupShare <= 1)) throw new Error('WARMUP_GROUP_SHARE must be above 0 and at most 1');
+  for (const p of w.ipPools) {
+    if (!IP_POOL_NAME.test(p)) throw new Error(`WARMUP_IP_POOLS: "${p}" is not a valid pool name (lower-case letters, digits and "-", starting with a letter)`);
+  }
+  if (new Set(w.ipPools).size !== w.ipPools.length) throw new Error('WARMUP_IP_POOLS: a pool is named twice');
+  // Only the relay to FlyttMail's own MTA can choose the sending IP (it adds X-Flyttmail-Pool).
+  if (w.ipPools.length > 0 && (w.providers.length === 0 || w.providers.some((p) => p !== 'smtp'))) {
+    throw new Error('WARMUP_IP_POOLS needs WARMUP_PROVIDERS=smtp (the relay to FlyttMail\'s own MTA)');
+  }
   if (w.groups.length > 0 && Math.ceil(w.schedule[0] * w.groupShare) < MAX_RECIPIENTS_PER_EMAIL) {
     throw new Error(`WARMUP_SCHEDULE × WARMUP_GROUP_SHARE must start at ${MAX_RECIPIENTS_PER_EMAIL} or more (one email can have that many recipients)`);
   }

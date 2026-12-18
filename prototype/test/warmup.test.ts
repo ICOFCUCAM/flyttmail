@@ -219,3 +219,134 @@ test('config: WARMUP_GROUPS and WARMUP_GROUP_SHARE are checked', () => {
   assert.throws(() => loadConfig({ WARMUP_SCHEDULE: '60,100' }), /× WARMUP_GROUP_SHARE must start at 50/);
   assert.doesNotThrow(() => loadConfig({ WARMUP_SCHEDULE: '60,100', WARMUP_GROUPS: 'none' }));
 });
+
+// --- Per-IP pools (WARMUP_IP_POOLS) ---------------------------------------------------------------
+
+const pooled: WarmupSettings = { ...w, schedule: [100, 200], targetDaily: 1000, groups: [], ipPools: ['ip1', 'ip2'] };
+type PoolStatus = { today: { limit: number; used: number; reason: string }; groups: Record<string, { limit: number; used: number }> };
+type PooledStatus = { today: { limit: number; used: number }; ip_pools: Record<string, PoolStatus> };
+
+function sentEmail(db: ReturnType<typeof openDatabase>, id: string, pool: string | null, bounces: number, at = '2027-01-01T12:00:00Z') {
+  db.exec("INSERT OR IGNORE INTO accounts (id, name, plan, created_at) VALUES ('acc_1','A','business','2027-01-01T00:00:00Z')");
+  db.prepare("INSERT INTO emails (id, account_id, from_addr, to_json, subject, status, next_attempt_at, created_at, provider, ip_pool) VALUES (?, 'acc_1', 'a@acme.test', '[]', 's', 'sent', ?, ?, 'smtp', ?)").run(id, at, at, pool);
+  for (let i = 0; i < bounces; i++) {
+    db.prepare("INSERT INTO email_events (id, account_id, email_id, type, recipient, data_json, created_at) VALUES (?, 'acc_1', ?, 'email.bounced', ?, '{\"type\":\"hard\"}', ?)").run(`evt_${id}_${i}`, id, `u${i}@outlook.com`, at);
+  }
+}
+
+test('IP pools: each IP has its own limit; mail goes to the pool with the most room left', () => {
+  const db = openDatabase(':memory:');
+  const at = new Date('2027-01-01T10:00:00Z');
+  assert.equal(reserve(db, pooled, 50, false, at)!.pool, 'ip1');
+  assert.equal(reserve(db, pooled, 50, false, at)!.pool, 'ip2', 'ip1 is half used, ip2 empty');
+  const r = reserve(db, pooled, 40, false, at)!;
+  assert.equal(r.pool, 'ip1', 'a tie goes to the first pool');
+  settle(db, r, 10); // 30 come back to ip1, not ip2
+  assert.equal(reserve(db, pooled, 45, false, at)!.pool, 'ip2');
+  assert.equal(reserve(db, pooled, 40, false, at)!.pool, 'ip1', 'ip1 has 40 left after the release');
+  assert.equal(reserve(db, pooled, 6, false, at), undefined, 'no pool has 6 left (0 and 5): one email is never split');
+  const s = warmupStatus(db, pooled, at) as PooledStatus;
+  assert.deepEqual([s.ip_pools.ip1.today.used, s.ip_pools.ip2.today.used, s.today.limit, s.today.used], [100, 95, 200, 195]);
+});
+
+test('IP pools: each IP is judged on its own bounces; a new IP starts at the first step', () => {
+  const db = openDatabase(':memory:');
+  const d1 = new Date('2027-01-01T10:00:00Z');
+  reserve(db, pooled, 50, false, d1);
+  reserve(db, pooled, 50, false, d1);
+  reserve(db, pooled, 50, false, d1);
+  reserve(db, pooled, 50, false, d1); // both pools full: 100 each
+  sentEmail(db, 'em_1', 'ip1', 4); // 4% hard bounces from ip1's mail
+  sentEmail(db, 'em_2', 'ip2', 0);
+  const d2 = new Date('2027-01-02T08:00:00Z');
+  const s = warmupStatus(db, pooled, d2) as PooledStatus;
+  assert.equal(s.ip_pools.ip1.today.limit, 100);
+  assert.match(s.ip_pools.ip1.today.reason, /^held: .*hard bounces 4%/);
+  assert.equal(s.ip_pools.ip2.today.limit, 200);
+  assert.match(s.ip_pools.ip2.today.reason, /^grew/);
+
+  const three = { ...pooled, ipPools: ['ip1', 'ip2', 'ip3'] };
+  const s3 = warmupStatus(db, three, d2) as PooledStatus;
+  assert.deepEqual([s3.ip_pools.ip3.today.limit, s3.ip_pools.ip3.today.reason], [100, 'start of warm-up']);
+  const order = [1, 2, 3].map(() => reserve(db, three, 50, false, d2)!.pool);
+  assert.deepEqual(order, ['ip1', 'ip2', 'ip3'], 'the new IP gets mail as soon as it has the most room');
+});
+
+test('IP pools: mailbox-provider limits are per IP; mail from before pools counts for "own"', () => {
+  const db = openDatabase(':memory:');
+  const d1 = new Date('2027-01-01T10:00:00Z');
+  const p = { ...pooled, groups: ['gmail' as const], groupShare: 0.5 };
+  assert.equal(reserve(db, p, { gmail: 50 }, false, d1)!.pool, 'ip1');
+  assert.equal(reserve(db, p, { gmail: 50 }, false, d1)!.pool, 'ip2');
+  assert.equal(reserve(db, p, { gmail: 1 }, false, d1), undefined, 'Gmail is full (50) at both IPs');
+  assert.equal(reserve(db, p, { other: 50 }, false, d1)!.pool, 'ip1');
+  const s = warmupStatus(db, p, d1) as PooledStatus;
+  assert.deepEqual([s.ip_pools.ip1.groups.gmail.used, s.ip_pools.ip2.groups.gmail.used], [50, 50]);
+
+  // The single-IP pool 'own' with bounces from emails that have no pool recorded: they are its own.
+  const legacy = openDatabase(':memory:');
+  const one = { ...pooled, ipPools: ['own', 'ip2'] };
+  reserve(legacy, one, 50, false, d1);
+  reserve(legacy, one, 50, false, d1);
+  reserve(legacy, one, 50, false, d1);
+  reserve(legacy, one, 50, false, d1);
+  sentEmail(legacy, 'em_old', null, 4);
+  const s2 = warmupStatus(legacy, one, new Date('2027-01-02T08:00:00Z')) as PooledStatus;
+  assert.match(s2.ip_pools.own.today.reason, /^held: .*hard bounces 4%/);
+  assert.match(s2.ip_pools.ip2.today.reason, /^grew/);
+});
+
+test('worker: the own MTA is told the IP pool; the email records it for later bounces', async () => {
+  const pools: (string | undefined)[] = [];
+  const own: Provider = {
+    name: 'smtp',
+    deliver: async (m) => {
+      pools.push(m.ipPool);
+      return { provider: 'smtp', final: false, messageId: 'q', results: m.envelope.to.map((r) => ({ recipient: r, outcome: 'accepted' as const })) };
+    },
+  };
+  const t = await setup({ providers: [own], config: { warmup: { ...pooled } } });
+  await t.verifiedDomain();
+  const ids: string[] = [];
+  for (const tag of ['a', 'b', 'c']) ids.push((await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: recipients(40, tag), subject: 's', text: 't' })).body.id);
+  await t.work();
+  assert.deepEqual(pools, ['ip1', 'ip2', 'ip1']);
+  const poolOf = (id: string) => (t.db.prepare('SELECT ip_pool FROM emails WHERE id = ?').get(id) as { ip_pool: string }).ip_pool;
+  assert.deepEqual(ids.map(poolOf), ['ip1', 'ip2', 'ip1']);
+  const st = await t.app.inject({ method: 'GET', url: '/admin/warmup', headers: { authorization: 'Bearer admin-secret' } });
+  assert.deepEqual([st.json().ip_pools.ip1.today.used, st.json().ip_pools.ip2.today.used], [80, 40]);
+
+  const single = await setup({ providers: [own], config: { warmup: { ...pooled, ipPools: [] } } });
+  await single.verifiedDomain();
+  await single.call('POST', '/v1/emails', { from: 'hello@acme.test', to: 'x@example.org', subject: 's', text: 't' });
+  await single.work();
+  assert.equal(pools.at(-1), undefined, 'one IP: no pool header');
+});
+
+test('config and database: WARMUP_IP_POOLS is checked; old databases get the ip_pool column', async () => {
+  assert.deepEqual(loadConfig({ WARMUP_PROVIDERS: 'smtp', WARMUP_IP_POOLS: 'ip1, ip2' }).warmup.ipPools, ['ip1', 'ip2']);
+  assert.deepEqual(loadConfig({}).warmup.ipPools, []);
+  assert.throws(() => loadConfig({ WARMUP_PROVIDERS: 'smtp', WARMUP_IP_POOLS: 'IP 1' }), /not a valid pool name/);
+  assert.throws(() => loadConfig({ WARMUP_PROVIDERS: 'smtp', WARMUP_IP_POOLS: 'own:gmail' }), /not a valid pool name/);
+  assert.throws(() => loadConfig({ WARMUP_PROVIDERS: 'smtp', WARMUP_IP_POOLS: 'ip1,ip1' }), /named twice/);
+  assert.throws(() => loadConfig({ WARMUP_IP_POOLS: 'ip1' }), /needs WARMUP_PROVIDERS=smtp/);
+  assert.throws(() => loadConfig({ WARMUP_PROVIDERS: 'smtp,ses', WARMUP_IP_POOLS: 'ip1' }), /needs WARMUP_PROVIDERS=smtp/);
+
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const file = `${mkdtempSync(`${tmpdir()}/fm-db-`)}/old.db`;
+  const old = openDatabase(file);
+  old.exec('ALTER TABLE emails DROP COLUMN ip_pool'); // as created before this column existed
+  old.close();
+  const db = openDatabase(file);
+  const cols = (db.prepare('PRAGMA table_info(emails)').all() as { name: string }[]).map((c) => c.name);
+  assert.ok(cols.includes('ip_pool'));
+  db.close();
+});
+
+test('X-Flyttmail-Pool cannot be set by customers', async () => {
+  const t = await setup();
+  await t.verifiedDomain();
+  const res = await t.call('POST', '/v1/emails', { from: 'hello@acme.test', to: 'x@example.org', subject: 's', text: 't', headers: { 'X-Flyttmail-Pool': 'ip2' } });
+  assert.equal(res.status, 422);
+});

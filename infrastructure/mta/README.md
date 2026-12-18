@@ -123,7 +123,7 @@ A new IP has no reputation. Start small and grow only while the numbers stay cle
 
 The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
 
-- **One daily limit, counted in recipients.** It covers every provider listed in `WARMUP_PROVIDERS`, the ones sending from FlyttMail's own IPs. Days run on UTC.
+- **One daily limit per sending IP, counted in recipients.** It covers every provider listed in `WARMUP_PROVIDERS`, the ones sending from FlyttMail's own IPs. Days run on UTC. With one IP there is one limit; with several, see [Several sending IPs](#several-sending-ips-ip-pools).
 - **How a day's limit is set.** It is fixed when the day's first email needs it, from the day before:
   - **grows** to the next step, then ×1.5 per day, up to `WARMUP_TARGET_DAILY`, but only if the day before used at least half its limit and had clean numbers;
   - **holds** if hard bounces were over 2 % or complaints over 0.1 %;
@@ -140,7 +140,7 @@ The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
   - This is not a delivery attempt.
   - The customer sees `email.delivery_delayed` with `reason: warmup_daily_limit`.
 - **Only accepted recipients count.** Recipients the MTA refused don't use up the limit.
-- **`GET /admin/warmup`** shows today's limit and use, and the last 30 days with the reason each limit was set and that day's bounce and complaint rates.
+- **`GET /admin/warmup`** shows today's limit and use, and the last 30 days with the reason each limit was set and that day's bounce and complaint rates. With several IPs it shows each under `ip_pools`, and `today` is the sum.
 - **The production guard.** In production, the app refuses to start when it sends from its own IPs (`mx`, or `smtp` with `SMTP_DSN=true`) and `WARMUP_PROVIDERS` is not set. Once the IPs are warm, set `WARMUP_PROVIDERS=none`, or simply keep `WARMUP_TARGET_DAILY` as a volume ceiling.
 
 | Variable | Default | Meaning |
@@ -153,12 +153,37 @@ The workers enforce this (`prototype/src/services/warmup.ts`, settings below):
 | `WARMUP_MAX_BOUNCE_RATE` / `WARMUP_MAX_COMPLAINT_RATE` | `0.02` / `0.001` | Above these, hold; 2.5× these, halve |
 | `WARMUP_GROUPS` | `gmail,microsoft,yahoo` | Mailbox providers with their own limit (`none` turns this off) |
 | `WARMUP_GROUP_SHARE` | `0.5` | Each group's schedule and target as a share of the total's. Times the first step, this must be at least 50. |
+| `WARMUP_IP_POOLS` | unset (one IP) | Names of the sending IPs, e.g. `ip1,ip2`: the same names as `IP_POOLS` on the MTA. Needs `WARMUP_PROVIDERS=smtp`. |
 
 Postfix also limits each receiving domain to 5 parallel connections (`main.cf.in`).
 
 Not covered yet:
 - **Redacted complaints.** A complaint whose recipient Microsoft redacted counts toward the total's health but not Microsoft's, since the recipient is unknown.
-- **One pool for all own IPs.** Per-IP pools come with Stage 5 dedicated IPs.
+- **Dedicated IPs for one customer.** Every customer's mail shares the pools. Reserving a pool for one account (the `dedicated_ip` plan feature) comes with Stage 5.
+
+### Several sending IPs (IP pools)
+
+Each extra IP starts with no reputation, so each is warmed up on its own. The app and the MTA share a list of pool names, one per IP.
+
+- **On the MTA**, `IP_POOLS` in `mta.env` lists each IP as `name,IPv4,HELO name[,IPv6]`, separated by spaces:
+  ```
+  IP_POOLS="ip1,198.51.100.10,mta1.mail.flyttmail.com ip2,198.51.100.11,mta2.mail.flyttmail.com"
+  ```
+  - `provision.sh` creates one Postfix transport per pool (`fm-pool-<name>`), which sends from that IP with that HELO name.
+  - It refuses an IP that isn't on the host.
+  - A pool without an IPv6 address sends over IPv4 only, never from the host's default IPv6 address.
+- **In the app**, `WARMUP_IP_POOLS=ip1,ip2` (same names) with `WARMUP_PROVIDERS=smtp`.
+- **How an email gets its IP.**
+  - The worker puts it in the pool with the most room left (least share of today's limit used; ties go to the first in the list), so every IP gets the volume it needs to grow.
+  - One email is never split across IPs.
+  - The relay adds an `X-Flyttmail-Pool: <name>` header. The MTA's submission cleanup routes on it, and removes it before delivery. It isn't part of either DKIM signature.
+  - Customers can't set this header (the API refuses it).
+- **Each IP has all the limits above to itself:** its own schedule, its own Gmail/Microsoft/Yahoo limits, and its own health.
+  - The email remembers the pool it went out on, so a later bounce or complaint counts against that IP only.
+  - Mail sent before pools were set up counts as pool `own`, the single-IP pool. To keep the first IP's warm-up progress, name its pool `own`.
+- **A new IP joins at the first step** while the others keep their limits. Add its DNS records first (each IP needs its own A record, PTR and SPF entry: see [the DNS plan](../../docs/dns/mail.flyttmail.com.md)). Then add it to `IP_POOLS`, run `provision.sh`, and add it to `WARMUP_IP_POOLS`, in that order.
+- **A pool name the MTA doesn't know** is answered with `451 4.3.0 unknown IP pool`. The app keeps the email and retries, so a settings mismatch never sends from the wrong IP.
+- `WARMUP_TARGET_DAILY` is per IP: the total once warm is the number of IPs × the target.
 
 ## Operations
 

@@ -31,6 +31,8 @@ export interface OutgoingMessage {
   /** Nodemailer message options; envelope is set by the provider. */
   mail: Mail.Options;
   envelope: { from: string; to: string[] };
+  /** Own MTA only: the IP pool to send from (X-Flyttmail-Pool; the MTA removes it). */
+  ipPool?: string;
 }
 
 export interface Provider {
@@ -102,9 +104,11 @@ export function relayProvider(name: 'ses' | 'smtp', settings: SmtpSettings, helo
       // Own MTA: ask for DSNs so delivered / delayed / bounced come back through /feedback/mta.
       // ENVID carries the email id; the VERP return path carries it too.
       const emailId = (msg.mail.headers as Record<string, string> | undefined)?.['X-Flyttmail-Id'];
-      const out: OutgoingMessage = settings.dsn
+      let out: OutgoingMessage = settings.dsn
         ? { ...msg, mail: { ...msg.mail, dsn: { id: emailId, return: 'headers', notify: ['success', 'failure', 'delay'] } } }
         : msg;
+      // Not DKIM-signed (DKIM_SIGNED_HEADERS), so the MTA can remove it without breaking a signature.
+      if (msg.ipPool) out = { ...out, mail: { ...out.mail, headers: { ...(out.mail.headers as Record<string, string>), 'X-Flyttmail-Pool': msg.ipPool } } };
       try {
         const { messageId, results } = await sendVia(opts, out, msg.envelope.to);
         return { provider: name, final: false, messageId, results };

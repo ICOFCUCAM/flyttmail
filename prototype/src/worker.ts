@@ -149,7 +149,8 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
   }
 
   try {
-    const res = await deliverWithFailover(chain, { mail: buildMail(config, email, domain), envelope: { from: envelopeFrom, to: recipients } });
+    const ipPool = reservation && config.warmup.ipPools.length > 0 ? reservation.pool : undefined;
+    const res = await deliverWithFailover(chain, { mail: buildMail(config, email, domain), envelope: { from: envelopeFrom, to: recipients }, ipPool });
     results = res.results;
     provider = res.provider;
     sentVia = res.provider;
@@ -159,10 +160,14 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
     const message = err instanceof ProviderUnavailableError ? err.message : `Unexpected error: ${(err as Error).message}`;
     results = recipients.map((r) => ({ recipient: r, outcome: 'deferred' as const, response: message }));
   }
+  // The IP pool this attempt sent from, so later bounces and complaints count against that IP.
+  let ipPool: string | null = null;
   if (reservation) {
     // Count only what this attempt's own-IP provider accepted; release the rest of the reservation.
     const accepted = results.filter((r) => r.outcome === 'accepted').map((r) => r.recipient);
-    settle(db, reservation, countByGroup(sentVia && capped.has(sentVia) ? accepted : [], groupOf));
+    const own = sentVia !== null && capped.has(sentVia);
+    settle(db, reservation, countByGroup(own ? accepted : [], groupOf));
+    if (own && accepted.length > 0) ipPool = reservation.pool;
   }
 
   transaction(db, () => {
@@ -201,8 +206,8 @@ export async function processEmail(deps: WorkerDeps, email: EmailRow): Promise<v
     }
     db.prepare(
       `UPDATE emails SET status = ?, attempts = ?, next_attempt_at = ?, pending_recipients_json = ?, last_error = ?, provider = ?, message_id = ?,
-         sent_at = CASE WHEN ? > 0 THEN COALESCE(sent_at, ?) ELSE sent_at END WHERE id = ?`,
-    ).run(status, attempt, next, JSON.stringify(status === 'deferred' ? deferred : []), lastError, provider, messageId, accepted.n, now(), email.id);
+         ip_pool = COALESCE(?, ip_pool), sent_at = CASE WHEN ? > 0 THEN COALESCE(sent_at, ?) ELSE sent_at END WHERE id = ?`,
+    ).run(status, attempt, next, JSON.stringify(status === 'deferred' ? deferred : []), lastError, provider, messageId, ipPool, accepted.n, now(), email.id);
   });
 }
 
