@@ -14,6 +14,7 @@ import { LocalContentStore } from '@flyttmail/content-store';
 import { DomainsController } from './domains/domains.controller.ts';
 import { DomainsService } from './domains/domains.service.ts';
 import { EmailsController } from './emails/emails.controller.ts';
+import { ActivityController } from './emails/activity.controller.ts';
 import { CONTENT_STORE, EmailsService } from './emails/emails.service.ts';
 import { HealthController } from './health.controller.ts';
 import { WebhookReplayController, WebhooksController } from './webhooks/webhooks.controller.ts';
@@ -30,7 +31,7 @@ export class AppModule {
   static forRoot(config: ApiConfig, pools: Pools): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, ApiKeysController, AccountController, DomainsController, EmailsController, AdminController, WarmupController, IpPoolsController, WebhooksController, WebhookReplayController],
+      controllers: [HealthController, ApiKeysController, AccountController, DomainsController, EmailsController, ActivityController, AdminController, WarmupController, IpPoolsController, WebhooksController, WebhookReplayController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: POOLS, useValue: pools },

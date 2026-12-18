@@ -32,3 +32,6 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   gains `priority` (MX only) and `required`, one row per purpose and name; `domain_verifications` gains the status
   before each check, and a trigger announces a check that changes the domain's standing to webhooks
   (`domain.verified`, `domain.failed`, `domain.dns_changed`).
+- `0008_message_log.sql` (WP 1.8): `delivery_attempts` gains `recipients`, every recipient's answer in that attempt
+  (`[{email, outcome, response}]`, empty when the provider was not reached), for the message log; indexes for the
+  log's tag search (GIN on `messages.tags`), events by recipient, and the activity feed newest first.

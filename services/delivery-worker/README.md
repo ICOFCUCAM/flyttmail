@@ -32,7 +32,7 @@ A job names a message (`{message_id, organization_id}`); everything else is read
    If the body was sent, or was being sent, and no final reply came, the message is `delivery_uncertain`, with an
    event and a dead letter: no other transport, and no later job, sends it again.
 5. **Record**, in one transaction: a `delivery_attempts` row per transport tried (stage, outcome, reply, chain and
-   position), then per recipient: `sent`; `bounced` (5xx at `RCPT TO`; suppressed for every stream as
+   position, and each recipient's answer for the message log, migration 0008), then per recipient: `sent`; `bounced` (5xx at `RCPT TO`; suppressed for every stream as
    `hard_bounce`); `failed` (the message refused after the body: not the address's fault, no suppression); or
    `deferred` (4xx, or every transport unavailable). Deferred recipients get a `retry_jobs` row with full jitter on
    the schedule 1m, 5m, 15m, 1h, 3h, 6h, 12h, 24h; after `MAX_ATTEMPTS` (8) they fail with a dead letter. The message

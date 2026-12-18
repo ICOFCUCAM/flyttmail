@@ -57,7 +57,7 @@ ported from the prototype's `routes/platform.ts`. The records and the check are 
 |-----------|-----------|
 | `POST /v1/emails` | Validates the request (every problem at once), checks the sending domain, plan and enforcement, renders a template, screens the content, writes body and attachments to the content store, then commits message, recipients, attachments, `accepted` event, outbox row and quota in one transaction and answers `202`. A sending (`emails:send`) key may call it |
 | `POST /v1/emails/batch` | 1–100 emails, all-or-nothing: any invalid email fails the whole batch with its `index` in the details; quota is reserved for the whole batch |
-| `GET /v1/emails`, `GET /v1/emails/{id}` | Newest first, `limit`/`after`/`before`, filter by `status` and `stream`. One email includes its body (from the content store) and per-recipient state |
+| `GET /v1/emails`, `GET /v1/emails/{id}` | Newest first, `limit`/`after`/`before`, filter by `status` and `stream` (and the message log's filters below). One email includes its body (from the content store), per-recipient state and its delivery attempts |
 | `PATCH /v1/emails/{id}` | Moves a `scheduled` email to another future time (at most 30 days ahead) |
 | `POST /v1/emails/{id}/cancel` | Cancels an email in `accepted`, `queued` or `scheduled`, before a worker claims it; on the day it was accepted, its quota is given back |
 | `GET /v1/emails/{id}/events` | The email's timeline, oldest first |
@@ -78,6 +78,18 @@ Delivery is not part of this API: the `outbox` row (topic `send.<stream>`) and `
 the outbox relay and scheduler ([`services/scheduler`](../../services/scheduler/README.md)) and the delivery worker
 ([`services/delivery-worker`](../../services/delivery-worker/README.md)), which also applies suppressions at send
 time, as the prototype's worker does. The status and timeline this API shows are the ones they write.
+
+## Message log (WP 1.8, contract v1.2)
+
+| Operation | Behaviour |
+|-----------|-----------|
+| `GET /v1/emails` | Search, newest first; every filter combines with the others and with paging. `recipient`: an address among To, Cc or Bcc (whole address, case ignored). `from`: the address part of `from` (`Name <address>` matches `address`). `tag`: `name:value`, exact. `subject`: text the subject contains, case ignored (`%`, `_` and `\` are plain text). `accepted_after` (inclusive) and `accepted_before` (exclusive): ISO 8601 with a time zone. Bad filters are one `422` naming each |
+| `GET /v1/emails/{id}` | `attempts`: every delivery attempt, failovers included (a failover is the same attempt number on the next provider), in order: `provider` (the transport's configured name), `outcome`, `smtp_stage`, `response_code`, `response`, start and finish, and each recipient's answer (`accepted`, `deferred`, `bounced`, `failed` and the server's reply; empty when the provider was not reached). The router's pool and chain stay internal |
+| `GET /v1/activity` | Every email's events in one feed, newest first, `limit` with `after` or `before` (an event id); filter by `type` (as in the contract: `email.delivery_delayed` for a deferral), `email_id` and `recipient`. Each event carries its `email_id`. Unsubscribes are contact events and stay out, as in an email's timeline |
+
+The feed is at `/v1/activity` (the prototype's path), not `/v1/events`: that path is the product-event ingestion
+operation (`ingestEvent`). The delivery worker records each recipient's answer with the attempt (migration 0008);
+attempts made before 0008 show no recipients.
 
 ## Warm-up and IP pools (WPs 1.5, 5.4 part)
 
@@ -179,7 +191,7 @@ delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN
 skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-101 tests in seven suites.
+105 tests in eight suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -243,6 +255,19 @@ contract (`packages/api-contracts`).
   DKIM key kept on delete, deleted domains listed, visible or sending (API and worker), unverified domains sending from
   the worker, keys restricted to a deleted domain, repeated `domain.verified` or `domain.failed`, domain webhooks
   ignoring the subscription, no unique index, and record values in the payload.
+- `logs.test.ts` (WP 1.8, 4 tests): the message log's search by recipient (To, Cc and Bcc, any case, whole address),
+  sender address (formatted or bare), tag, subject text (LIKE's own characters as text), and acceptance time (both
+  bounds), combined and paged both ways, other tenants never matching; every bad filter one `422`; an email's attempts
+  after a real delivery with failover (an unavailable provider, then one answering accepted, bounced and deferred per
+  recipient), in order, with no internal fields; the activity feed newest first, by type, email and recipient, paged
+  both ways, unsubscribes and other tenants left out, foreign and unsubscribe cursors refused. Mutation checks, each caught (32):
+  recipient matching case-sensitive, by substring or To only; sender matched on the whole formatted string, by
+  substring or without the end anchor; tags matched by name only; subject matching case-sensitive or with LIKE's
+  characters live; either time bound off by one or ignored; each filter's validation off and unknown filters allowed;
+  attempts out of order, their recipients dropped, an internal field shown, and the worker not storing recipients;
+  the feed including unsubscribes, oldest first, a `before` page not reversed, `after` paging the wrong way, the type
+  not mapped, the email or recipient filter ignored or case-sensitive, any event accepted as a cursor, unchecked
+  `email_id` and `type`, and no `email_id` on events.
 - `webhooks.test.ts` (WP 2.3, 16 tests): endpoints conforming to the contract (the secret shown once, in the secret
   store and not the database, removed with the endpoint); URL and event validation (`http`, `localhost`, private,
   link-local and metadata addresses, `.internal`, dotless hosts, credentials, unknown and repeated events), the plan

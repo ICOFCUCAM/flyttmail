@@ -184,9 +184,20 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
         : r.recipients.every((x) => x.outcome === 'failed' || x.outcome === 'bounced') ? 'failed'
         : 'deferred';
       await c.query(
-        `INSERT INTO flyttmail.delivery_attempts (organization_id, message_id, attempt_number, smtp_stage, outcome, response_code, response_text, routing_decision, finished_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())`,
-        [org, id, attempt, r.stage, outcome, r.code, r.response.slice(0, 2000), { transport: t.transport, chain: names, position: i, ...(viaPool(t.transport) ? { ip_pool: viaPool(t.transport) } : {}) }],
+        `INSERT INTO flyttmail.delivery_attempts (organization_id, message_id, attempt_number, smtp_stage, outcome, response_code, response_text, routing_decision, recipients, finished_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())`,
+        [
+          org,
+          id,
+          attempt,
+          r.stage,
+          outcome,
+          r.code,
+          r.response.slice(0, 2000),
+          { transport: t.transport, chain: names, position: i, ...(viaPool(t.transport) ? { ip_pool: viaPool(t.transport) } : {}) },
+          // Each recipient's answer, for the message log (migration 0008); none when the provider was not reached.
+          JSON.stringify(r.outcome === 'answered' ? r.recipients.map((x) => ({ email: x.email, outcome: x.outcome, response: x.response.slice(0, 500) })) : []),
+        ],
       );
     }
 

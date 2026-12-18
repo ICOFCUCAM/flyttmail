@@ -5,13 +5,13 @@ The API contracts of FlyttMail, and the contract tests generated from them.
 - **Work package:** WP 0.9 ([Implementation Register](../../docs/IMPLEMENTATION_REGISTER.md))
 - **Acceptance criteria:** AC-2.16 (contract tests for `/v1` and `/api/resend/v1`); prepares AC-2.04 (the official
   Resend Node.js SDK works unchanged)
-- **Status:** contract v1.1, **approved** by the product owner on 2026-12-18 (v1.0 the same day; v1.1 adds
-  `replayWebhookDelivery`, WP 2.3). Nothing serves these APIs yet. WP 2.1 builds the native API against
+- **Status:** contract v1.2, **approved** by the product owner on 2026-12-18 (v1.0 the same day; v1.1 adds
+  `replayWebhookDelivery`, WP 2.3; v1.2 adds the message log, WP 1.8). Nothing serves these APIs yet. WP 2.1 builds the native API against
   `flyttmail-v1.yaml`, and WP 2.7 builds the Resend-compatible namespace against `resend-v1.yaml`.
 
 | File | What it is |
 |------|------------|
-| [`openapi/flyttmail-v1.yaml`](openapi/flyttmail-v1.yaml) | Native API, `/v1`. OpenAPI 3.1: 23 paths, 36 operations, webhook payload, error shape |
+| [`openapi/flyttmail-v1.yaml`](openapi/flyttmail-v1.yaml) | Native API, `/v1`. OpenAPI 3.1: 24 paths, 37 operations, webhook payload, error shape |
 | [`openapi/resend-v1.yaml`](openapi/resend-v1.yaml) | Resend-compatible namespace, `/api/resend/v1` (plan §3.6, Layer A). OpenAPI 3.1: 16 paths, 29 operations, 2 webhook payloads, Resend's error shape |
 | [`src/contract.ts`](src/contract.ts) | Loads a contract and builds validators, the example list and a mock server from it |
 | [`tests/spec.test.ts`](tests/spec.test.ts) | Document checks: validity, completeness, examples against schemas, consistency with the database |
@@ -83,6 +83,13 @@ tolerance (5 min). These are marked **proposed** in the documents.
 body and `webhook-id` of its first attempt (CD-05), signed afresh; a delivery still `pending` or `retrying` is `409
 invalid_state`. A new operation, so additive (CD-08). The operator routes of WP 2.3 (`/admin/webhook-deliveries/{id}/replay`,
 `/admin/webhooks/{id}/replay-failed`) remain for support.
+
+**v1.2 (approved by the product owner on 2026-12-18):** the message log (WP 1.8). `listEmails` gains the filters
+`recipient`, `from`, `tag` (`name:value`), `subject` (contains) and `accepted_after`/`accepted_before`; `getEmail`
+gains `attempts` (each delivery attempt per provider: outcome, SMTP stage, reply, and each recipient's answer); and
+`listActivity` (`GET /v1/activity`, as the prototype's; `/v1/events` is product-event ingestion) is the organization's
+email event feed, newest first, by `type`, `email_id` or `recipient`.
+Additive (CD-08): new optional parameters, a new field, a new operation.
 
 ## Mapping notes (Resend namespace → FlyttMail model)
 

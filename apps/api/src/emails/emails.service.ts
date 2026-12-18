@@ -18,6 +18,40 @@ export const CONTENT_STORE = Symbol('CONTENT_STORE');
 
 export const MAX_BATCH = 100;
 const IDEMPOTENCY_KEY = /^[\x21-\x7E]{1,256}$/;
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const TAG_FILTER = /^([A-Za-z0-9_-]{1,256}):([A-Za-z0-9_-]{0,256})$/;
+/** The contract's event types (EmailEventType) as stored in email_events.type: a deferral is delivery_delayed. */
+const EVENT_TYPES: Record<string, string> = Object.fromEntries(
+  ['accepted', 'scheduled', 'queued', 'sent', 'delivered', 'deferred', 'delivery_uncertain', 'bounced', 'complained', 'failed', 'suppressed', 'canceled', 'opened', 'clicked'].map((t) => [
+    `email.${t === 'deferred' ? 'delivery_delayed' : t}`,
+    t,
+  ]),
+);
+const contractEventType = (stored: string) => `email.${stored === 'deferred' ? 'delivery_delayed' : stored}`;
+
+/** A text filter of 3 to 320 characters (an email address); undefined when absent. */
+function addressFilter(query: Record<string, unknown>, field: string, problems: Problem[]): string | undefined {
+  const v = query[field];
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || v.length < 3 || v.length > 320) problems.push({ field, message: 'must be an address of 3 to 320 characters' });
+  return typeof v === 'string' ? v : undefined;
+}
+
+/** An ISO 8601 date-time with a time zone; undefined when absent. */
+function dateFilter(query: Record<string, unknown>, field: string, problems: Problem[]): Date | undefined {
+  const v = query[field];
+  if (v === undefined) return undefined;
+  const at = typeof v === 'string' && ISO_DATE_TIME.test(v) ? new Date(v) : null;
+  if (!at || Number.isNaN(at.getTime())) {
+    problems.push({ field, message: 'must be an ISO 8601 date-time with a time zone' });
+    return undefined;
+  }
+  return at;
+}
+
+/** A LIKE pattern matching `text` anywhere, its own %, _ and \ taken literally. */
+const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
 const MESSAGE_STATUSES = ['accepted', 'queued', 'scheduled', 'sending', 'deferred', 'delivery_uncertain', 'sent', 'delivered', 'bounced', 'complained', 'failed', 'suppressed', 'canceled'];
 
 /** An email ready to persist: validated, its domain resolved, its template rendered, its content screened. */
@@ -334,23 +368,42 @@ export class EmailsService {
     };
   }
 
+  /**
+   * The message log's search (WP 1.8, contract v1.2): newest first, by status, stream, recipient, sender, tag, subject
+   * text and acceptance time; every filter combines with every other and with paging.
+   */
   list(auth: AuthContext, query: Record<string, unknown>) {
-    const page = pageQuery(objectBody(query, ['limit', 'after', 'before', 'status', 'stream']));
-    const problems = [];
+    const page = pageQuery(objectBody(query, ['limit', 'after', 'before', 'status', 'stream', 'recipient', 'from', 'tag', 'subject', 'accepted_after', 'accepted_before']));
+    const problems: Problem[] = [];
     if (query.status !== undefined && !MESSAGE_STATUSES.includes(query.status as string)) problems.push({ field: 'status', message: 'is not a message status' });
     if (query.stream !== undefined && query.stream !== 'transactional' && query.stream !== 'marketing') problems.push({ field: 'stream', message: 'must be transactional or marketing' });
+    const recipient = addressFilter(query, 'recipient', problems);
+    const from = addressFilter(query, 'from', problems);
+    const tag = query.tag === undefined ? undefined : typeof query.tag === 'string' ? TAG_FILTER.exec(query.tag) : null;
+    if (tag === null) problems.push({ field: 'tag', message: 'must be name:value (letters, digits, _ and -)' });
+    const subject = query.subject;
+    if (subject !== undefined && (typeof subject !== 'string' || subject.length < 1 || subject.length > 200)) problems.push({ field: 'subject', message: 'must be 1 to 200 characters' });
+    const acceptedAfter = dateFilter(query, 'accepted_after', problems);
+    const acceptedBefore = dateFilter(query, 'accepted_before', problems);
     if (problems.length > 0) throw validationFailed(problems);
     return this.db.tenant(auth.organizationId, async (c) => {
       const where: string[] = [];
       const params: unknown[] = [];
+      const add = (sql: (n: string) => string, value: unknown) => (params.push(value), where.push(sql(`$${params.length}`)));
       const cursorId = page.after ?? page.before;
       if (cursorId) {
         if (!(await c.query('SELECT 1 FROM messages WHERE id = $1', [cursorId])).rowCount) throw validationFailed([{ field: page.after ? 'after' : 'before', message: 'no such email' }]);
-        params.push(cursorId);
-        where.push(`(m.accepted_at, m.id) ${page.after ? '<' : '>'} (SELECT accepted_at, id FROM messages WHERE id = $${params.length})`);
+        add((n) => `(m.accepted_at, m.id) ${page.after ? '<' : '>'} (SELECT accepted_at, id FROM messages WHERE id = ${n})`, cursorId);
       }
-      if (query.status !== undefined) (params.push(query.status), where.push(`m.message_status = $${params.length}`));
-      if (query.stream !== undefined) (params.push(query.stream), where.push(`m.stream = $${params.length}`));
+      if (query.status !== undefined) add((n) => `m.message_status = ${n}`, query.status);
+      if (query.stream !== undefined) add((n) => `m.stream = ${n}`, query.stream);
+      if (recipient !== undefined) add((n) => `EXISTS (SELECT 1 FROM recipients x WHERE x.message_id = m.id AND lower(x.email) = lower(${n}))`, recipient);
+      // from_address is stored formatted (`Name <address>`): compare its address part.
+      if (from !== undefined) add((n) => `lower(coalesce(substring(m.from_address from '<([^<>]*)>\\s*$'), m.from_address)) = lower(${n})`, from);
+      if (tag) add((n) => `m.tags @> ${n}::jsonb`, JSON.stringify([{ name: tag[1], value: tag[2] }]));
+      if (typeof subject === 'string') add((n) => `m.subject ILIKE ${n}`, containsPattern(subject));
+      if (acceptedAfter) add((n) => `m.accepted_at >= ${n}`, acceptedAfter);
+      if (acceptedBefore) add((n) => `m.accepted_at < ${n}`, acceptedBefore);
       params.push(page.limit + 1);
       const order = page.before ? 'ASC' : 'DESC';
       const rows = (
@@ -368,13 +421,21 @@ export class EmailsService {
 
   async get(auth: AuthContext, id: string) {
     if (!UUID.test(id)) throw notFound('Email');
-    const { m, recipients } = await this.db.tenant(auth.organizationId, async (c) => {
+    const { m, recipients, attempts } = await this.db.tenant(auth.organizationId, async (c) => {
       const m = (await c.query<EmailRow>(`${EmailsService.SELECT_EMAIL} WHERE m.id = $1 GROUP BY m.id, d.domain_name`, [id])).rows[0];
       if (!m) throw notFound('Email');
       const recipients = (
         await c.query<{ email: string; kind: string; status: string; last_event_at: Date | null }>('SELECT email, kind, status, last_event_at FROM recipients WHERE message_id = $1 ORDER BY id', [id])
       ).rows;
-      return { m, recipients };
+      // Every attempt, failovers included: provider is the transport's configured name. The router's pool and chain stay internal.
+      const attempts = (
+        await c.query<AttemptRow>(
+          `SELECT attempt_number, routing_decision->>'transport' AS provider, outcome, smtp_stage, response_code, response_text, started_at, finished_at, recipients
+           FROM delivery_attempts WHERE message_id = $1 ORDER BY attempt_number, started_at, coalesce((routing_decision->>'position')::int, 0)`,
+          [id],
+        )
+      ).rows;
+      return { m, recipients, attempts };
     });
     let html: string | null = null;
     let text: string | null = null;
@@ -388,6 +449,17 @@ export class EmailsService {
       text,
       content_purged_at: m.content_purged_at?.toISOString() ?? null,
       recipients: recipients.map((r) => ({ email: r.email, kind: r.kind, status: r.status, last_event_at: r.last_event_at?.toISOString() ?? null })),
+      attempts: attempts.map((a) => ({
+        attempt: a.attempt_number,
+        provider: a.provider ?? 'unknown',
+        outcome: a.outcome,
+        smtp_stage: a.smtp_stage,
+        response_code: a.response_code,
+        response: a.response_text,
+        started_at: a.started_at.toISOString(),
+        finished_at: a.finished_at?.toISOString() ?? null,
+        recipients: a.recipients.map((x) => ({ email: x.email, outcome: x.outcome, response: x.response ?? null })),
+      })),
     };
   }
 
@@ -419,10 +491,63 @@ export class EmailsService {
           object: 'event' as const,
           id: e.id,
           // The database records a deferral; the contract calls it delivery_delayed (as webhooks do).
-          type: `email.${e.type === 'deferred' ? 'delivery_delayed' : e.type}`,
+          type: contractEventType(e.type),
           recipient: e.email,
           created_at: e.occurred_at.toISOString(),
           data: e.data,
+        })),
+      };
+    });
+  }
+
+  /**
+   * The activity feed (GET /v1/activity, contract v1.2): every email's events, newest first, by type, email and
+   * recipient. Unsubscribes are contact events, not email events, and stay out (as in events()).
+   */
+  activity(auth: AuthContext, query: Record<string, unknown>) {
+    const page = pageQuery(objectBody(query, ['limit', 'after', 'before', 'type', 'email_id', 'recipient']));
+    const problems: Problem[] = [];
+    const type = query.type === undefined ? undefined : EVENT_TYPES[query.type as string];
+    if (query.type !== undefined && type === undefined) problems.push({ field: 'type', message: 'is not an email event type' });
+    if (query.email_id !== undefined && (typeof query.email_id !== 'string' || !UUID.test(query.email_id))) problems.push({ field: 'email_id', message: 'must be an id' });
+    const recipient = addressFilter(query, 'recipient', problems);
+    if (problems.length > 0) throw validationFailed(problems);
+    return this.db.tenant(auth.organizationId, async (c) => {
+      const where = [`e.type <> 'unsubscribed'`];
+      const params: unknown[] = [];
+      const add = (sql: (n: string) => string, value: unknown) => (params.push(value), where.push(sql(`$${params.length}`)));
+      const cursorId = page.after ?? page.before;
+      if (cursorId) {
+        if (!(await c.query(`SELECT 1 FROM email_events WHERE id = $1 AND type <> 'unsubscribed'`, [cursorId])).rowCount) {
+          throw validationFailed([{ field: page.after ? 'after' : 'before', message: 'no such event' }]);
+        }
+        add((n) => `(e.occurred_at, e.id) ${page.after ? '<' : '>'} (SELECT occurred_at, id FROM email_events WHERE id = ${n})`, cursorId);
+      }
+      if (type !== undefined) add((n) => `e.type = ${n}`, type);
+      if (query.email_id !== undefined) add((n) => `e.message_id = ${n}`, query.email_id);
+      if (recipient !== undefined) add((n) => `lower(r.email) = lower(${n})`, recipient);
+      params.push(page.limit + 1);
+      const order = page.before ? 'ASC' : 'DESC';
+      const rows = (
+        await c.query<{ id: string; message_id: string; type: string; email: string | null; occurred_at: Date; data: Record<string, unknown> }>(
+          `SELECT e.id, e.message_id, e.type, r.email, e.occurred_at, e.data FROM email_events e LEFT JOIN recipients r ON r.id = e.recipient_id
+           WHERE ${where.join(' AND ')} ORDER BY e.occurred_at ${order}, e.id ${order} LIMIT $${params.length}`,
+          params,
+        )
+      ).rows;
+      const data = rows.slice(0, page.limit);
+      if (page.before) data.reverse();
+      return {
+        object: 'list' as const,
+        has_more: rows.length > page.limit,
+        data: data.map((e) => ({
+          object: 'event' as const,
+          id: e.id,
+          type: contractEventType(e.type),
+          recipient: e.email,
+          created_at: e.occurred_at.toISOString(),
+          data: e.data,
+          email_id: e.message_id,
         })),
       };
     });
@@ -433,7 +558,7 @@ export class EmailsService {
   reschedule(auth: AuthContext, id: string, body: unknown) {
     if (!UUID.test(id)) throw notFound('Email');
     const b = objectBody(body, ['scheduled_at']);
-    const at = typeof b.scheduled_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(b.scheduled_at) ? new Date(b.scheduled_at) : null;
+    const at = typeof b.scheduled_at === 'string' && ISO_DATE_TIME.test(b.scheduled_at) ? new Date(b.scheduled_at) : null;
     if (!at || Number.isNaN(at.getTime())) throw validationFailed([{ field: 'scheduled_at', message: 'must be an ISO 8601 date-time with a time zone' }]);
     if (at.getTime() <= Date.now()) throw validationFailed([{ field: 'scheduled_at', message: 'must be in the future (cancel and send again to send now)' }]);
     if (at.getTime() - Date.now() > MAX_SCHEDULE_DAYS * 86_400_000) throw validationFailed([{ field: 'scheduled_at', message: `must be at most ${MAX_SCHEDULE_DAYS} days ahead` }]);
@@ -492,4 +617,16 @@ interface EmailRow {
   to_list: string[];
   cc_list: string[];
   bcc_list: string[];
+}
+
+interface AttemptRow {
+  attempt_number: number;
+  provider: string | null;
+  outcome: string;
+  smtp_stage: string | null;
+  response_code: string | null;
+  response_text: string | null;
+  started_at: Date;
+  finished_at: Date | null;
+  recipients: { email: string; outcome: string; response?: string | null }[];
 }

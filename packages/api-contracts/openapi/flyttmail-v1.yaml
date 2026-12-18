@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlyttMail API
-  version: 1.1.0
+  version: 1.2.0
   summary: The native FlyttMail REST API, served under /v1.
   description: |
     The native API of the FlyttMail email platform. It exposes the full message model of plan §3.4, including the
@@ -9,7 +9,8 @@ info:
     values.
 
     **Status of this document.** Contract v1.0, approved by the product owner on 2026-12-18 (WP 0.9). v1.1 (approved
-    2026-12-18, WP 2.3) adds `replayWebhookDelivery`; additive only (CD-08). The prototype in `prototype/` serves an earlier `/v1`; the
+    2026-12-18, WP 2.3) adds `replayWebhookDelivery`; v1.2 (approved 2026-12-18, WP 1.8) adds message-log search on
+    `listEmails`, delivery attempts on `getEmail`, and the event feed `listActivity`. Additive only (CD-08). The prototype in `prototype/` serves an earlier `/v1`; the
     differences are listed in `packages/api-contracts/README.md`. The NestJS API of WP 1.x/2.x implements this
     contract, and the SDKs of WP 2.9 are generated from it.
 
@@ -126,6 +127,36 @@ paths:
           in: query
           required: false
           schema: { $ref: '#/components/schemas/Stream' }
+        - name: recipient
+          in: query
+          required: false
+          description: (v1.2) Emails with this address among their To, Cc or Bcc recipients; case is ignored.
+          schema: { type: string, minLength: 3, maxLength: 320 }
+        - name: from
+          in: query
+          required: false
+          description: (v1.2) Emails sent from this address (the address part of `from`); case is ignored.
+          schema: { type: string, minLength: 3, maxLength: 320 }
+        - name: tag
+          in: query
+          required: false
+          description: (v1.2) Emails with this tag, written `name:value`.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}:[A-Za-z0-9_-]{0,256}$' }
+        - name: subject
+          in: query
+          required: false
+          description: (v1.2) Emails whose subject contains this text; case is ignored.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: accepted_after
+          in: query
+          required: false
+          description: (v1.2) Emails accepted at or after this time.
+          schema: { type: string, format: date-time }
+        - name: accepted_before
+          in: query
+          required: false
+          description: (v1.2) Emails accepted before this time.
+          schema: { type: string, format: date-time }
       responses:
         '200':
           description: A page of emails.
@@ -243,6 +274,8 @@ paths:
                 content_purged_at: null
                 recipients:
                   - { email: delivered@acme.example, kind: to, status: delivered, last_event_at: '2026-12-18T10:15:04.000Z' }
+                attempts:
+                  - { attempt: 1, provider: own_mta, outcome: sent, smtp_stage: final_reply, response_code: '250', response: 250 2.0.0 Ok queued as 4Xk2, started_at: '2026-12-18T10:15:02.900Z', finished_at: '2026-12-18T10:15:03.010Z', recipients: [{ email: delivered@acme.example, outcome: accepted, response: 250 2.1.5 Ok }] }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -320,6 +353,45 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /activity:
+    get:
+      tags: [Emails]
+      operationId: listActivity
+      summary: The organization's email events, newest first (v1.2)
+      description: Every email's events in one feed (the message log's activity view). Pages with `limit` plus `after` or `before` (an event id).
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+        - name: type
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/EmailEventType' }
+        - name: email_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: recipient
+          in: query
+          required: false
+          description: Events about this recipient; case is ignored.
+          schema: { type: string, minLength: 3, maxLength: 320 }
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedEventList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: event, id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, email_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, type: email.delivered, recipient: delivered@acme.example, created_at: '2026-12-18T10:15:04.000Z', data: { smtp_response: 250 2.0.0 OK } }
+                  - { object: event, id: 0f8e3c66-2a7e-4f0e-9b0a-5d1d7a3c2b11, email_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, type: email.accepted, recipient: null, created_at: '2026-12-18T10:15:02.123Z', data: {} }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
   /domains:
     post:
@@ -1398,8 +1470,12 @@ components:
       allOf:
         - $ref: '#/components/schemas/Email'
         - type: object
-          required: [html, text, content_purged_at, recipients]
+          required: [html, text, content_purged_at, recipients, attempts]
           properties:
+            attempts:
+              description: (v1.2) Delivery attempts, oldest first. One entry per provider tried in an attempt; a failover is two entries with the same `attempt`.
+              type: array
+              items: { $ref: '#/components/schemas/DeliveryAttempt' }
             html: { type: [string, 'null'] }
             text: { type: [string, 'null'] }
             content_purged_at: { type: [string, 'null'], format: date-time }
@@ -1413,6 +1489,42 @@ components:
                   kind: { type: string, enum: [to, cc, bcc] }
                   status: { $ref: '#/components/schemas/RecipientStatus' }
                   last_event_at: { type: [string, 'null'], format: date-time }
+    DeliveryAttempt:
+      type: object
+      required: [attempt, provider, outcome, smtp_stage, response_code, response, started_at, finished_at, recipients]
+      properties:
+        attempt: { type: integer, minimum: 1 }
+        provider: { type: string, description: The delivery provider (transport) tried, as configured, e.g. `own_mta`. }
+        outcome: { type: string, enum: [sent, deferred, bounced, failed, uncertain] }
+        smtp_stage: { type: [string, 'null'], enum: [connect, auth, mail_from, rcpt_to, data, body, final_reply, api, null], description: Where the exchange ended. }
+        response_code: { type: [string, 'null'] }
+        response: { type: [string, 'null'], description: The server's reply. }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, 'null'], format: date-time }
+        recipients:
+          type: array
+          description: Each recipient's answer in this attempt (empty when the provider was not reached).
+          items:
+            type: object
+            required: [email, outcome, response]
+            properties:
+              email: { type: string }
+              outcome: { type: string, enum: [accepted, deferred, bounced, failed] }
+              response: { type: [string, 'null'] }
+    FeedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EmailEvent'
+        - type: object
+          required: [email_id]
+          properties:
+            email_id: { type: string, format: uuid }
+    FeedEventList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/FeedEvent' } }
     EmailList:
       type: object
       required: [object, has_more, data]
