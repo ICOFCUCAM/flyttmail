@@ -1,6 +1,7 @@
 # FlyttMail — Architecture Specification
 
-> **Status:** v0.1 (2026-12-18), WP 0.8. Draft for product-owner review.
+> **Status:** v1.0, **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
+> are tracked there.
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.

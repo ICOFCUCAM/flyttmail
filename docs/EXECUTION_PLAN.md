@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.5 (2026-12-18).
+> **Status:** Living document, v1.6 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1840,6 +1840,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.6: product owner approved the architecture specification (WP 0.8) and the acceptance criteria with BW-1 (WP 0.11). |
 | 2026-12-18 | v1.5: WP 0.11 drafted: [`ACCEPTANCE_CRITERIA.md`](./ACCEPTANCE_CRITERIA.md) with measurable criteria per stage, the release-gate schedule, a proposed benchmark workload (BW-1) and the evidence template in `evidence/`. Awaiting product-owner approval. |
 | 2026-12-18 | v1.4: WP 0.10 Done: PostgreSQL schema for all 15 §3.8 areas with forced RLS, composite tenant foreign keys, four database roles, migration runner and a 13-test isolation suite (pooled connections, service role, fail-closed, idempotency race) passing on PostgreSQL 16. WP 0.8: architecture specification v0.1 written for review. |
 | 2026-12-18 | v1.3: repository restructured to the §3.9 layout: prototype moved to `prototype/` (18/18 tests pass there), placeholder READMEs for every folder, npm workspaces + Turborepo, local `docker-compose.yml`. WP 0.1 Done; WP 0.7 in progress (making the repository private is pending, `A-10`). |

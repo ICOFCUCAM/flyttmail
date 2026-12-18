@@ -1,7 +1,7 @@
 # FlyttMail — Milestone Acceptance Criteria
 
-> **Status:** draft v0.1 (2026-12-18), WP 0.11. **Needs product-owner approval** before agents start implementing
-> Stage 1 (plan §1.3, §8.2).
+> **Status:** v1.0, **approved by the product owner on 2026-12-18** (WP 0.11), including every criterion marked
+> Proposed and the BW-1 benchmark workload, as drafted. Changes now follow rule 6 (§1).
 > **Derives from:** [Execution Plan](./EXECUTION_PLAN.md) §8.2–8.8. Every acceptance sentence in the plan is quoted here
 > word for word and then split into separately testable criteria. Criteria marked **Proposed** are additions that cover
 > work packages the plan's acceptance text does not test; the product owner approves, changes or removes them.
@@ -217,10 +217,11 @@ The Implementation Register links the record in the work package's evidence colu
 
 | Role | Name | Decision | Date |
 |------|------|----------|------|
-| Product owner | | Pending | |
+| Product owner | Product owner (in the planning session) | Approved as drafted, including all Proposed criteria and BW-1 | 2026-12-18 |
 
 ## 8. Change log
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.0: approved by the product owner as drafted. "Proposed" now records only where a criterion came from. |
 | 2026-12-18 | v0.1 drafted (WP 0.11): plan acceptance text split into 26 plan criteria; 41 proposed criteria; release-gate schedule; BW-1 benchmark workload proposal; evidence template. |
