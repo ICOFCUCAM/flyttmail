@@ -84,7 +84,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
 | 0.4 | 1–4 | Secret management in place | — | `D-06` | Claude | Blocked (onboarding) | — |
 | 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
-| 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (NkongMail); waiting on `L-06`, `B-07` |
+| 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (FlyttMail); waiting on `L-06`, `B-07` |
 | 0.7 | 1–4 | Private repository | 0.6 | `A-10`, `D-02` | Claude | Blocked (onboarding) | — |
 | 0.8 | 1–4 | Architecture specification | 0.7 | — | Claude | Waiting (WPs) | — |
 | 0.9 | 1–4 | API contracts | 0.8 | `D-10` | Claude | Blocked (onboarding) | — |
@@ -192,5 +192,6 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | Brand changed to FlyttMail; product repository is `ICOFCUCAM/flyttmail` once made private (`A-10`). |
 | 2026-12-18 | `D-01`, `D-02`, `D-18` Ready; `D-03` in progress (NkongMail). WP 0.1 is now Ready; WP 0.6 in progress. |
 | 2026-12-17 | Register opened from Execution Plan v1.0: every work package of Phases 0–6, arranged into Blueprint B Stages 1–6, with onboarding dependencies, executor and initial status. |

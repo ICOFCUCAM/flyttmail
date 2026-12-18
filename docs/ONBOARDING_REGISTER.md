@@ -36,8 +36,8 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | ID | Item | Why it is needed | Needed by | Owner | Status | Notes / where |
 |----|------|------------------|-----------|-------|--------|---------------|
 | D-01 | Freeze the baseline engineering decisions (ADR-005, plan §6.0: the 16 rows of Blueprint B §18: NestJS, PostgreSQL, Redis + BullMQ, Next.js, React Email, SES + provider abstraction, Postfix progressively, Resend-compatible API, OPALAVA, optional BAUTA, DEPLOYPRO, SaaS + annual self-hosted + enterprise, modular monolith with independently scalable workers, tenant isolation and RLS, proprietary closed-source) | Decides that Phase 1 is a port to the target stack | Phase 0 | PO | Ready | 2026-12-18: all 16 rows frozen by the PO (plan §6.0, ADR-005) |
-| D-02 | Repository: a new private monorepo with the Blueprint B §15 layout (recommended; example `ICOFCUCAM/email-infrastructure`, plan §3.9), or continue in `flyttmail` | CI, deploys, code sharing | Phase 0 | PO | Ready | 2026-12-18: new private monorepo with the Blueprint B §15 layout; proposed name `ICOFCUCAM/nkongmail`; `flyttmail` stays as prototype and planning repo. Creation tracked in `A-10` |
-| D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **NkongMail**. Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
+| D-02 | Repository for production code | CI, deploys, code sharing | Phase 0 | PO | Ready | 2026-12-18: the existing `ICOFCUCAM/flyttmail`, made private (`A-10`) and restructured to the Blueprint B §15 layout; prototype moved to `prototype/` (replaces the earlier new-repository choice) |
+| D-03 | Final brand name, then public domains (website, `api.`, console, docs) | DNS, TLS, SPF include host, emails to customers | Phase 1 (commercial) | PO | In progress | 2026-12-18: brand chosen: **FlyttMail** (replaces NkongMail). Not for public use until `L-06` and `B-07` pass; public domains (website, `api.`, console, docs) follow those checks |
 | D-04 | Template engines: React Email plus variable templates? Visual builder: build or license? | Template Studio scope | Phase 1 | PO | Open | |
 | D-05 | Data residency and SES region (for example `eu-north-1` Stockholm or `eu-central-1`) | Where mail content and logs are processed; GDPR | Phase 1 | PO | Open | |
 | D-06 | Secret store (for example DeployPro secrets, Vault, Doppler, cloud KMS) | Where every `S-*` item lives | Phase 0 | PO | Open | |
@@ -56,7 +56,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | D-20 | When Kubernetes is "justified" (Blueprint B §10): criteria for moving from Docker Compose to Kubernetes; multi-region timing | Infrastructure | Phase 4 | PO | Open | Suggest: when more than one worker node per role or multi-region is needed |
 | D-21 | Recovery time and recovery point objectives (RTO/RPO) per edition | Release gates "Disaster recovery" (plan §8.8) | Phase 2 | PO | Open | |
 | D-22 | What a "project" is in the pricing (Free: one project; Developer: multiple projects): a sub-unit of an organisation with its own keys, domains and logs? | Plan limits (WP 3.11) | Phase 3 | PO | Open | The prototype has no project concept |
-| D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names now follow NkongMail (for example `@nkongmail/sdk`), once `L-06` clears |
+| D-13 | Order and staffing of EIP's own SDKs (Node.js/TypeScript, Python, PHP, Go, Ruby, Java, .NET, Rust) and the npm scope/package names once the brand is chosen | WP 2.9 | Phase 2 | PO | Open | Package names now follow FlyttMail (for example `@flyttmail/sdk`), once `L-06` clears |
 
 ## A — Accounts and access
 
@@ -70,7 +70,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | A-06 | Microsoft SNDS and JMRP enrolment (once own IPs exist) | Outlook reputation and complaints | Phase 4/5 | PO | Open | |
 | A-07 | GitHub access for CI/CD (Actions secrets, environments), plus DeployPro access | Build and deploy pipeline | Phase 0 | PO | Open | Repo: `icofcucam/flyttmail` |
 | A-09 | A Resend account (test plan is enough) with a verified test domain | Reference side of the compatibility test suite (record real Resend behaviour); testing the migration toolkit | Phase 2 | PO | Open | Test use only; key stored per `D-06` |
-| A-10 | New private GitHub repository for the product (example `ICOFCUCAM/email-infrastructure`), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | Proposed name `ICOFCUCAM/nkongmail` (private). Created by the PO, or by Claude on request |
+| A-10 | Make `ICOFCUCAM/flyttmail` private (it is public today), with access for CI and coding sessions | Blueprint B §15 (WP 0.7) | Phase 0 | PO | Open | GitHub: Settings → General → Danger Zone → Change visibility. Then Claude restructures the repo (WP 0.7) |
 | A-08 | Hetzner port 25 egress unblock request for MTA servers | Own SMTP delivery | Phase 5 | PO | Open | Blocked by default on new cloud servers; request early |
 
 ## S — Secrets and credentials
@@ -139,7 +139,7 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | L-02 | Marketing consent and unsubscribe rules per market (GDPR, ePrivacy, Norwegian Marketing Control Act, CAN-SPAM) | Campaign features | Phase 3 | PO | Open | |
 | L-03 | Data Processing Agreement and sub-processor list (AWS, Hetzner, the fallback relay) | B2B customers in the EU | Phase 1 (commercial) | PO | Open | |
 | L-04 | Customer verification (KYC) for paid plans and higher limits | Abuse prevention | Phase 2 | PO | Open | |
-| L-06 | Trademark clearance for candidate brand names (EUIPO, Norway, USPTO, and the WIPO Madrid system if going international) | Choosing the final brand (`D-03`) | Phase 1 (commercial) | PO | Open | Candidate to clear: **NkongMail** (word mark; classes 9, 38 and 42 suggested) |
+| L-06 | Trademark clearance for candidate brand names (EUIPO, Norway, USPTO, and the WIPO Madrid system if going international) | Choosing the final brand (`D-03`) | Phase 1 (commercial) | PO | Open | Candidate to clear: **FlyttMail** (word mark; classes 9, 38 and 42 suggested). "Flytt" is a common Norwegian word, so check distinctiveness in Norway |
 | L-07 | GDPR data subject rights: export and deletion workflows, retention schedule, records of processing | Blueprint B §7.5 and §13 (WP 3.12, 2.14) | Phase 3 | PO | Open | |
 | L-08 | Sector compliance for private enterprise (banks, universities, government contractors, healthcare): applicable requirements, security questionnaires, contractual controls | Blueprint B §9.3 and §13 | Phase 5 | PO | Open | |
 | L-09 | Privacy: tracking disclosure and privacy notice; published security contact | Blueprint B §13 (WP 3.13) | Phase 1 (commercial) | PO | Open | |
@@ -155,6 +155,6 @@ credentials, infrastructure, DNS, integration contracts, legal and business inpu
 | B-03 | First internal tenants: application name, sending domain, monthly volume, email types | Phase 1 go-live | Phase 1 | PO | Open | Candidates named in Blueprint B: OPALAVA, BAUTA, DEPLOYPRO, FlyttGo, Polished Pages, OpsCommand, Arbeida |
 | B-04 | Enterprise offer: dedicated IP pricing, SLA terms | Phase 5 | Phase 5 | PO | Open | |
 | B-05 | Support channel and abuse contact (`abuse@`, `postmaster@`), with the complaint-handling process | Required by mailbox providers and SES | Phase 1 | PO | Open | Mailboxes in `N-06` |
-| B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | Check the company name and domains for **NkongMail** (for example `nkongmail.com`, `.io`, `.no`) |
+| B-07 | Business unit setup: legal entity or division for EIP, company-name check, and domain acquisition for the chosen brand | Independent commercial business unit (ADR-002) | Phase 1 (commercial) | PO | Open | Check the company name and domains for **FlyttMail** (for example `flyttmail.com`, `.io`, `.no`) |
 | B-06 | Pricing for the self-hosted licence and private enterprise contracts | Operating models two and three | Phase 4 | PO | Open | Self-hosted prices proposed (plan §9.2); private enterprise custom |
 | B-08 | Independent penetration test: vendor, scope, budget, timing | Release gate "Security" (plan §8.8) | Phase 2 | PO | Open | Critical findings must be resolved before commercial availability |

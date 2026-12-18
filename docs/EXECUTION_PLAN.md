@@ -1,11 +1,11 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.1 (2026-12-18).
-> **Naming:** the product brand is **NkongMail** (chosen by the product owner on 2026-12-18, `D-03`). Trademark
-> clearance (`L-06`) and the company-name and domain checks (`B-07`) are still to be done, and the brand is not
-> used publicly until they pass. *EIP* remains the internal project designation in this plan. *flyttmail* is only the
-> prototype repository and code name; code identifiers such as `X-Flyttmail-Id` become NkongMail identifiers in the
-> production repository.
+> **Status:** Living document, v1.2 (2026-12-18).
+> **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
+> earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
+> (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
+> project designation in this plan. The prototype's existing identifiers (`X-Flyttmail-Id`, `fm_` key prefix) already
+> match the brand.
 > **Sources (authoritative, verbatim):** [`source/A-brief.md`](./source/A-brief.md) (Brief A, §1–9) and
 > [`source/B-blueprint.md`](./source/B-blueprint.md) (Blueprint B, §1–19 and its closing recommendation;
 > complete). This plan organises them
@@ -893,8 +893,9 @@ adds retention policies configurable per plan and per installation (`D-07`).
 ### 3.9 Repository structure and engineering policy (Blueprint B §15)
 
 Source: [Blueprint B §15](./source/B-blueprint.md#15-recommended-repository-structure). *"I would create a new
-private GitHub repository for this product."* Example name: `ICOFCUCAM/email-infrastructure` (final name follows the
-brand, `D-02`, `D-03`, `A-10`).
+private GitHub repository for this product."* Example name in the source: `ICOFCUCAM/email-infrastructure`.
+**Decision (`D-02`, 2026-12-18):** the product repository is the existing `ICOFCUCAM/flyttmail`, made private
+(`A-10`), with this layout at its root and the prototype moved to `prototype/` until it is fully ported.
 
 ```
 email-infrastructure/
@@ -1489,7 +1490,7 @@ Phase 0 runs first: its naming and specification work packages (0.6–0.11) are 
 | 0.4 | Secret management in place; no secrets in repo or register | `D-06` |
 | 0.5 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | `I-06`, `I-10` |
 | 0.6 | **Product name settled** before implementation (closing recommendation, §1.3): brand distinct from BAUTA and OPALAVA | `D-03`, `L-06`, `B-07` |
-| 0.7 | **Private repository** created (example `ICOFCUCAM/email-infrastructure`) with the §3.9 structure and engineering policy; prototype code ported per the §3.9 mapping | 0.6, `A-10`, `D-02` |
+| 0.7 | **Private repository:** `ICOFCUCAM/flyttmail` made private and restructured to the §3.9 layout (prototype moved to `prototype/`) with the engineering policy; prototype code ported per the §3.9 mapping | 0.6, `A-10`, `D-02` |
 | 0.8 | **Architecture specification** in `docs/architecture/`: planes (§3.0, ADR-004), NestJS modules (§3.3), worker services and their queues, ADR-001…005 | 0.7 |
 | 0.9 | **API contracts** in `packages/api-contracts/`: OpenAPI for `/v1` and `/api/resend/v1`, webhook payloads, error shapes; contract tests generated from them | 0.8, `D-10` |
 | 0.10 | **Database schema** in `database/migrations/`: the §3.8.1 entities with `organization_id` everywhere, RLS policies and their pooled-connection tests | 0.8 |
@@ -1789,17 +1790,21 @@ Tracked as `D-*` rows in the register.
 
 **Decided on 2026-12-18:**
 
-- **`D-03` Product name: NkongMail.** Still needed before public use: trademark clearance (`L-06`) and the
-  company-name and domain checks (`B-07`).
+- **`D-03` Product name: FlyttMail** (replaces NkongMail, chosen earlier the same day). Still needed before public
+  use: trademark clearance (`L-06`) and the company-name and domain checks (`B-07`). Because the name sits next to
+  FlyttGo, the brand guidelines must keep FlyttMail visibly a separate product and business unit (ADR-002).
 - **`D-01` Baseline frozen:** all 16 rows of ADR-005 (§6.0).
-- **`D-02` Repository:** a new private monorepo with the §3.9 layout (proposed name `ICOFCUCAM/nkongmail`); `flyttmail`
-  stays as the prototype and planning repository. Creating it is `A-10`.
+- **`D-02` Repository:** the existing `ICOFCUCAM/flyttmail` becomes the product repository, **made private** and
+  restructured into the §3.9 monorepo layout, with the prototype moved to `prototype/` (replaces the earlier choice
+  of a new repository).
 - **`D-18` Stage 5 ordering:** self-hosted edition first (weeks 17–20), then own SMTP (weeks 21–24).
 
 **Still open, most blocking first:**
 
-1. **`A-10` Create the private repository** `ICOFCUCAM/nkongmail` (unblocks WP 0.7).
-2. **`L-06` / `B-07` Trademark, company-name and domain checks for NkongMail** (closes `D-03` and WP 0.6).
+1. **`A-10` Make `ICOFCUCAM/flyttmail` private.** It is **public** today, so the prototype and this plan (pricing,
+   strategy, security design) are readable by anyone, which conflicts with the frozen "proprietary, closed-source"
+   baseline. GitHub: Settings → General → Danger Zone → Change visibility. Unblocks WP 0.7.
+2. **`L-06` / `B-07` Trademark, company-name and domain checks for FlyttMail** (closes `D-03` and WP 0.6).
 3. **`D-06` Secret store**, **`A-07` CI access** and **`C-05` DEPLOYPRO manifest documentation** (Phase 0).
 4. **`D-11` Database hosting:** Blueprint B §10 settles that EIP owns its Postgres and storage. Open: does the
    managed-cloud database run on BAUTA-operated infrastructure or separately?
@@ -1829,6 +1834,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.2: brand changed to **FlyttMail** (replaces NkongMail); `D-02` changed to use the existing `ICOFCUCAM/flyttmail` as the product repository, made private and restructured (replaces the new-repository choice). Found that the repository is public; `A-10` is now "make it private". |
 | 2026-12-18 | v1.1: product-owner decisions recorded. `D-03` brand **NkongMail** (pending `L-06`, `B-07`); `D-01` ADR-005 baseline frozen; `D-02` new private repository (proposed `ICOFCUCAM/nkongmail`); `D-18` self-hosted edition before own SMTP. §12 rewritten into decided and open lists. |
 | 2026-12-17 | v1.0: implementation outline rearranged by Blueprint B stage. §8.1 programme structure (was 8.0); §8.2–8.7 hold Stages 1–6 with the phases' work packages in numeric order; Phase 4 split into its security track (Stage 4, §8.5) and its routing and self-hosted track (Stage 5, weeks 17–20, §8.6), with the acceptance criteria split to match; release gates renumbered to §8.8. No work-package text changed. New [Implementation Register](./IMPLEMENTATION_REGISTER.md) tracks all 73 work packages; How-to step 4 added. |
 | 2026-12-17 | v0.9: Blueprint B §7.3–19 and its closing recommendation added verbatim to `source/` (Blueprint B is now complete) and integrated. New: §1.3 recommended sequence, ordering conflict and "name first" step; §3.8 data architecture (15 entity areas mapped to the prototype schema, tenant isolation with RLS and pooled-connection tests, storage strategy, retention); §3.9 repository structure with a port map and the engineering policy (also How-to rule 3); §4.1 group structure (WANKONG, Arbeida) and the availability rule; §5.4 ten detectors, §5.5 enforcement flow (gap: the prototype suspends accounts, not keys, with no expiry), §5.6 sixteen controls, GDPR, and the content-out-of-telemetry rule (prototype complies); §6 stack table per §10 with the BAUTA decision; §6.0 ADR-005 baseline to freeze; §6.2 deployment editions, self-hosted provisions, restricted deployment agent, sizing and `email-platform-stack`; §7.1 compliance programme and Gmail requirements; §8.1 six stages and the 24-week schedule mapped to phases; Phase 6; §8.8 release gates and service objectives; §9 rewritten to the Blueprint B pricing with a diff against `src/config.ts`, self-hosted licences, add-ons; §15 references. WPs 0.6–0.11, 1.8, 1.9, 2.13, 2.14, 3.9–3.13, 4.11–4.14, 6.1–6.8 added; 0.1, 0.2, 4.4, 4.5, 4.7 expanded. Register: `D-18`–`D-22`, `A-10`, `I-10`, `N-06`, `C-11`, `L-07`–`L-10`, `B-08` added; `D-01`, `D-02`, `D-03`, `D-07`, `D-09`, `D-11`, `I-01`, `I-03`, `C-01`–`C-04`, `C-10`, `B-01`, `B-03`, `B-05`, `B-06` updated. |
