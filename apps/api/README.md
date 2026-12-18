@@ -118,7 +118,7 @@ delivery suite uses its own queue prefix and removes it. Without `DATABASE_ADMIN
 skipped and says so; CI fails any run with a skipped suite. Every response is checked against the approved
 contract (`packages/api-contracts`).
 
-58 tests in four suites.
+76 tests in five suites.
 
 - `api.test.ts` (WP 1.1, 12 tests): health and errors, authentication, operator provisioning, the API key lifecycle,
   validation, tenant isolation, paging, account limits, rate limits, organization status, expired and suspended keys,
@@ -146,6 +146,22 @@ contract (`packages/api-contracts`).
   counted as unavailable, a refused envelope not counted as unavailable, a final 5xx counted as a bounce, a Bcc
   header, an unsigned `Feedback-ID`, the sweep requeuing, retries and scheduled mail promoted early, and marketing on
   the transactional queue.
+- `feedback.test.ts` (WP 1.5, 18 tests): bounce and complaint ingestion through the inbound worker's endpoint, as the
+  MTA's pipe posts them, after a send through the API and the delivery worker: the endpoint's answers (token, type,
+  size, a database outage is `503` so the MTA retries); relayed → delivered, once when posted twice or 20 times at
+  once, and the report waiting for the message row; an asynchronous bounce after delivery; a hard bounce suppressed
+  for every stream and the next send to it suppressed; delayed (the message stays `sent`, no retry row) and a 4.x.x
+  expiry (soft, not suppressed); several recipients in one report; forged and unrelated reports (domain, return-path
+  subdomain, unknown id, prototype id, envelope id, not a DSN, a stranger); reports about unsent mail;
+  `delivery_uncertain` reconciled; Yahoo- and Microsoft-style complaints, a redacted multi-recipient complaint, ignored
+  feedback types and non-reports; and bounces and complaints counted against the message's IP pool. The customer's
+  view is checked against the contract. Mutation checks, each caught (23): no domain or envelope id check, unsent
+  recipients reportable, strangers attributed, no repeat check, no row lock, soft failures as hard, a delay making the
+  message `deferred`, delivery not recorded on the recipient, a complaint taken back by a later report, complaints not
+  suppressed, a redacted multi-recipient complaint attributed, `not-spam` counted, bounced while recipients are still
+  out, `delivery_uncertain` not reconciled, complaints about unsent mail, no audit row, hard bounces suppressed for
+  one stream only, no token check, an outage acknowledged as processed, no size limit, case-sensitive ids, and an
+  `X-Flyttmail-Id` that is not a UUID trusted.
 - `warmup.test.ts` (WPs 1.5, 5.4 part, 20 tests): the daily limit reserved and settled; 30 concurrent senders of 10
   recipients against a limit of 200 (exactly 20 sent); per-provider limits and health (Gmail, a Workspace domain by
   MX, the MX cache); IP pools by most room; per-pool health from bounce events (soft bounces not counted); the own

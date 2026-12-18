@@ -18,7 +18,8 @@
     "packages/queues",
     "packages/warmup",
     "services/scheduler",
-    "services/delivery-worker"
+    "services/delivery-worker",
+    "services/inbound-worker"
   ],
   "scripts": {
     "test": "turbo run test",

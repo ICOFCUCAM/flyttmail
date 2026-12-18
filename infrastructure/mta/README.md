@@ -20,8 +20,8 @@ FlyttMail API / workers (DEPLOYPRO)                     Hetzner dedicated server
 
 | Port | From | Accepts | Everything else |
 |------|------|---------|-----------------|
-| 587 | Only `APP_SOURCE_IPS` (firewall **and** Postfix) | After STARTTLS and SASL login, with the envelope sender `bounce+em_…@bounces.…` | Refused: no TLS (530), wrong password (535), any other sender, any other client IP |
-| 25 | Internet | `bounce+em_…@bounces.<domain>` and `fbl@<MTA_HOSTNAME>` (both piped to the API; anything to `fbl@` that is not a complaint report, such as a provider's sign-up confirmation, is forwarded to `MTA_OPS_EMAIL`), plus `postmaster@` and `abuse@<MTA_HOSTNAME>` (sent to `MTA_OPS_EMAIL`) | Refused: it is not a relay, and not a mailbox |
+| 587 | Only `APP_SOURCE_IPS` (firewall **and** Postfix) | After STARTTLS and SASL login, with the envelope sender `bounce+<id>@bounces.…` (`em_…` from the prototype, a UUID from the new stack) | Refused: no TLS (530), wrong password (535), any other sender, any other client IP |
+| 25 | Internet | `bounce+<id>@bounces.<domain>` and `fbl@<MTA_HOSTNAME>` (both piped to the API; anything to `fbl@` that is not a complaint report, such as a provider's sign-up confirmation, is forwarded to `MTA_OPS_EMAIL`), plus `postmaster@` and `abuse@<MTA_HOSTNAME>` (sent to `MTA_OPS_EMAIL`) | Refused: it is not a relay, and not a mailbox |
 | 22 | `ADMIN_SSH_CIDRS` (or anyone, if that is empty) | SSH (keys only) | — |
 | 80 | Internet | ACME HTTP-01 challenges for the TLS certificate | — |
 
@@ -71,7 +71,7 @@ Other protections:
    - `postconf -n` shows the rendered configuration, and `postfix check` is silent.
    - `nft list ruleset` shows the firewall.
    - From an address outside `APP_SOURCE_IPS`, port 587 must not answer.
-5. **Feedback URL** (a secret: it contains the token). On a FlyttMail server, `GET {PUBLIC_URL}/admin/feedback-url` with the admin token returns `mta_feedback_url`. On the MTA host:
+5. **Feedback URL** (a secret: it contains the token). For the prototype, `GET {PUBLIC_URL}/admin/feedback-url` with the admin token returns `mta_feedback_url`. For the new stack it is the inbound worker's `https://<inbound worker host>/feedback/mta/<MTA_FEEDBACK_TOKEN>` ([`services/inbound-worker`](../../services/inbound-worker/README.md)); generate the token once (`openssl rand -base64 36 | tr '/+' '_-' | tr -d '=\n'`) and keep it in OpenBao and the worker's encrypted env. One MTA reports to one system: point it at the one that sends through it. On the MTA host:
    ```bash
    sudo sh -c 'umask 027; cat > /etc/flyttmail/feedback-url' && sudo chown root:fmdsn /etc/flyttmail/feedback-url
    ```

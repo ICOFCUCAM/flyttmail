@@ -25,6 +25,7 @@
   "devDependencies": {
     "@flyttmail/api-contracts": "*",
     "@flyttmail/delivery-worker": "*",
+    "@flyttmail/inbound-worker": "*",
     "@flyttmail/queues": "*",
     "@flyttmail/scheduler": "*",
     "@types/node": "^22.20.8",

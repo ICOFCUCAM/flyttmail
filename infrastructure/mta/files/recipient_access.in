@@ -1,5 +1,5 @@
 # Port 25 accepts only these recipients; smtpd_recipient_restrictions ends in "reject".
-/^bounce\+em_[A-Za-z0-9_-]+@bounces\.[A-Za-z0-9.-]+$/   OK
+/^bounce\+(em_[A-Za-z0-9_-]+|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})@bounces\.[A-Za-z0-9.-]+$/   OK
 /^(postmaster|abuse)@@MTA_HOSTNAME_RE@$/                OK
 # Feedback-loop address registered with Yahoo CFL, Microsoft JMRP and others: ARF reports.
 /^fbl@@MTA_HOSTNAME_RE@$/                                OK

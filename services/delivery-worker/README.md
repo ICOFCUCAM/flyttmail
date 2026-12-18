@@ -112,6 +112,7 @@ guard, invalid warm-up settings, a transport named twice). The end-to-end tests 
 
 ## Known limits
 
-- **No DSN or bounce ingestion.** Asynchronous bounces and complaints are the inbound worker's (WP 1.5 part,
-  `services/inbound-worker`): `delivered`, asynchronous `bounced` and `complained` come only from that evidence.
+- **Reports come from the inbound worker.** This worker records what the relay answered (`sent`, synchronous
+  bounces). `delivered`, asynchronous `bounced` and `complained` come only from the MTA's reports, which
+  [`services/inbound-worker`](../inbound-worker/README.md) ingests.
 - **One transport chain for all mail**; the router (WP 4.3) picks per message later.

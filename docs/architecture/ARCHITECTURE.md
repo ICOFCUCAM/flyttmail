@@ -4,7 +4,8 @@
 > are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
 > DD-10). v1.2 (2026-12-18, WPs 1.5, 1.9) records how the relay, scheduler and delivery worker were built (§4,
 > DD-11, DD-12); the approved design is unchanged. v1.3 (2026-12-18, WPs 1.5, 5.4 part) adds warm-up and IP pools to
-> the worker (§4, DD-13).
+> the worker (§4, DD-13). v1.4 (2026-12-18, WP 1.5) adds bounce and complaint ingestion in the inbound worker (§4,
+> DD-14).
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -120,6 +121,13 @@ mailbox provider and against the broadcast share. Without room the warm-up trans
 overflows to the rest; with none left it is held until the next UTC day as a `retry_jobs` row, not an attempt. The
 room of recipients the own MTA did not accept is given back in the transaction that records the attempt (DD-13).
 
+**As built (v1.4, WP 1.5):** the inbound worker ([`services/inbound-worker`](../../services/inbound-worker/README.md))
+takes the own MTA's piped reports at `POST /feedback/mta/:token`. A DSN is matched to its message by the VERP
+recipient, the return-path host and the envelope id; a complaint by the original's `X-Flyttmail-Id` or `Message-ID`.
+Each report is applied in one transaction with the message row locked: `delivered`, `bounced` and `complained`
+events, recipient states, suppressions for hard bounces and complaints, the message state from its recipients, and a
+`provider_events` audit row (DD-14). A failure answers `503` and the MTA keeps the report.
+
 ## 5. Data and tenancy
 
 Schema: plan §3.8, implemented in `database/migrations/0001_initial_schema.sql` (49 tables in schema `flyttmail`).
@@ -200,6 +208,7 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-11 | Delivery retries and scheduled sends are PostgreSQL rows (`retry_jobs`, `scheduled_messages`) that the scheduler promotes to the outbox when due, not delayed BullMQ jobs | Losing Redis then loses no retry and no schedule (§7); the queue only ever holds work that is due. Costs one polling pass per second |
 | DD-12 | A `deferred` message is claimable only when it has no `retry_jobs` row; a suspended organization's job is delayed in the queue (held), not failed | A redelivered or duplicate job cannot cut a backoff short; held mail resumes by itself when the organization is reinstated |
 | DD-13 | Warm-up limits are rows per (pool, mailbox group, UTC day), reserved for the whole email before sending and locked in (pool, mailbox_group) order; the pool is named to the MTA by an unsigned `X-Flyttmail-Pool` header put in front of the signed message, only for warm-up transports, and removed by the MTA | Concurrent workers cannot exceed a limit or deadlock; an email is never split across IPs; the DKIM signatures stay valid because the header is outside them and never reaches the recipient |
+| DD-14 | A report from the MTA changes only mail that was handed over; a delay report records an event but never makes the message `deferred`; a report about a `delivery_uncertain` message counts as evidence that it was sent; a complaint is final for its recipient | A `deferred` message without a retry row could be claimed and sent twice (DD-12); the MTA, not the worker, retries after a delay; uncertain mail is reconciled from evidence instead of being resent; a later delivery report cannot hide a complaint |
 
 ## 11. Open points
 

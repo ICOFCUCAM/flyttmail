@@ -1,0 +1,25 @@
+{
+  "name": "@flyttmail/inbound-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Inbound worker: delivery status notifications and complaint reports from FlyttMail's own MTA become events, recipient and message states and suppressions (WP 1.5).",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/fixtures.ts"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}

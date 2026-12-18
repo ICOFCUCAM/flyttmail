@@ -1,4 +1,4 @@
 # Every bounce/DSN for a FlyttMail return path, and every complaint report (ARF) sent to the
 # feedback-loop address, goes to the API through the pipe.
-/^bounce\+em_[A-Za-z0-9_-]+@bounces\./   flyttmail-dsn:
+/^bounce\+(em_[A-Za-z0-9_-]+|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})@bounces\./   flyttmail-dsn:
 /^fbl@@MTA_HOSTNAME_RE@$/                flyttmail-dsn:
