@@ -5,7 +5,7 @@ The API contracts of FlyttMail, and the contract tests generated from them.
 - **Work package:** WP 0.9 ([Implementation Register](../../docs/IMPLEMENTATION_REGISTER.md))
 - **Acceptance criteria:** AC-2.16 (contract tests for `/v1` and `/api/resend/v1`); prepares AC-2.04 (the official
   Resend Node.js SDK works unchanged)
-- **Status:** contract v1.0 **draft**. Nothing serves these APIs yet. WP 2.1 builds the native API against
+- **Status:** contract v1.0, **approved** by the product owner on 2026-12-18. Nothing serves these APIs yet. WP 2.1 builds the native API against
   `flyttmail-v1.yaml`, and WP 2.7 builds the Resend-compatible namespace against `resend-v1.yaml`.
 
 | File | What it is |
@@ -61,7 +61,7 @@ They do **not** prove:
 
 ## Contract decisions
 
-These are proposed with the draft and become binding when the product owner approves contract v1.0.
+Approved by the product owner on 2026-12-18 with contract v1.0. Changing one needs a new contract version and PO approval.
 
 | ID | Decision | Reason |
 |----|----------|--------|

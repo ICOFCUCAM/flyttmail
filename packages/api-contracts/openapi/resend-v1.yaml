@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlyttMail Resend-compatible API
-  version: 1.0.0-draft
+  version: 1.0.0
   summary: Layer A of the Resend compatibility architecture (plan §3.6), served under /api/resend/v1.
   description: |
     This namespace lets applications that use an official Resend SDK switch to FlyttMail by changing only the base
@@ -15,7 +15,7 @@ info:
     **No "drop-in compatible" claim** is made until the formal compatibility suite of WP 2.7 passes against both
     Resend (reference, onboarding item `A-09`) and FlyttMail (plan §3.6, Layer B).
 
-    **Status of this document.** Draft contract, WP 0.9. Nothing serves this namespace yet; WP 2.7 implements it.
+    **Status of this document.** Contract v1.0, approved by the product owner on 2026-12-18 (WP 0.9). Nothing serves this namespace yet; WP 2.7 implements it.
     The contract tests in `packages/api-contracts/tests/` check that this document is valid, that its examples
     match its schemas, and that the real Resend SDK's requests and response handling match it.
 

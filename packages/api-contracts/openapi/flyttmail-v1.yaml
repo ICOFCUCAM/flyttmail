@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: FlyttMail API
-  version: 1.0.0-draft
+  version: 1.0.0
   summary: The native FlyttMail REST API, served under /v1.
   description: |
     The native API of the FlyttMail email platform. It exposes the full message model of plan §3.4, including the
     states that the Resend-compatible namespace (`/api/resend/v1`, see `resend-v1.yaml`) folds into Resend's
     values.
 
-    **Status of this document.** Draft contract, WP 0.9. The prototype in `prototype/` serves an earlier `/v1`; the
+    **Status of this document.** Contract v1.0, approved by the product owner on 2026-12-18 (WP 0.9). The prototype in `prototype/` serves an earlier `/v1`; the
     differences are listed in `packages/api-contracts/README.md`. The NestJS API of WP 1.x/2.x implements this
     contract, and the SDKs of WP 2.9 are generated from it.
 
