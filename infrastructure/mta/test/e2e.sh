@@ -94,6 +94,13 @@ dkim="$(echo "$meta" | json o.dkim)"
 if [ "$dkim" = "pass (d=acme.test), pass (d=mail.flyttmail.test)" ]; then ok "both DKIM signatures survive the MTA: $dkim"; else bad "DKIM: $dkim"; fi
 check "IP pools: the first email left from ip1's address with ip1's HELO name" sh -c "echo '$meta' | grep -q '\"remote\":\"127.0.0.2\",\"helo\":\"mta1.flyttmail.test\"'"
 check "IP pools: the second email left from ip2 (the pool with more room)" grep -q "rcpt gone@inbox.test from 127.0.0.3 helo mta2.flyttmail.test" "$work/sink.log"
+if ! echo "$meta" | grep -q '"helo":"mta1.flyttmail.test"' || ! grep -q "helo mta2.flyttmail.test" "$work/sink.log"; then
+  echo "# IP pools, for diagnosis: what the test receiver saw, and the pool transports"
+  echo "$meta" | sed 's/"dkim":.*//' | sed 's/^/#   /'
+  grep '^rcpt ' "$work/sink.log" | sed 's/^/#   /'
+  postconf -M 'fm-pool-ip1/unix' 'fm-pool-ip2/unix' 2>&1 | sed 's/^/#   /'
+  postqueue -p 2>&1 | head -20 | sed 's/^/#   /'
+fi
 check "IP pools: the pool header is removed before delivery" sh -c "! grep -qi '^X-Flyttmail-Pool' '$eml'"
 
 # --- 4. What the MTA must refuse ----------------------------------------------------------
