@@ -34,6 +34,13 @@ npm test
 npm run typecheck
 ```
 
+Without `DATABASE_ADMIN_URL` (a local PostgreSQL superuser URL) and `BAO_BIN` (an OpenBao binary) the tenant-isolation and OpenBao tests are skipped and say so.
+
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request:
+- **`checks`:** every test and type check, against PostgreSQL 16 and OpenBao. The run fails if any test is skipped.
+- **`mta-e2e`:** the mail-server end-to-end test.
+- **`image`:** builds the staging image and checks that the app answers in it.
+
 Local dependencies for the production stack (Docker required):
 
 ```bash

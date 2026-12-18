@@ -92,15 +92,14 @@ eml="$(grep -l "^Subject: e2e ok" "$work"/sink/msg-*.eml | head -n1)"
 check "API server address removed from Received headers" sh -c "! grep -qi 'ESMTPSA' '$eml'"
 dkim="$(echo "$meta" | json o.dkim)"
 if [ "$dkim" = "pass (d=acme.test), pass (d=mail.flyttmail.test)" ]; then ok "both DKIM signatures survive the MTA: $dkim"; else bad "DKIM: $dkim"; fi
-check "IP pools: the first email left from ip1's address with ip1's HELO name" sh -c "echo '$meta' | grep -q '\"remote\":\"127.0.0.2\",\"helo\":\"mta1.flyttmail.test\"'"
-check "IP pools: the second email left from ip2 (the pool with more room)" grep -q "rcpt gone@inbox.test from 127.0.0.3 helo mta2.flyttmail.test" "$work/sink.log"
-if ! echo "$meta" | grep -q '"helo":"mta1.flyttmail.test"' || ! grep -q "helo mta2.flyttmail.test" "$work/sink.log"; then
-  echo "# IP pools, for diagnosis: what the test receiver saw, and the pool transports"
-  echo "$meta" | sed 's/"dkim":.*//' | sed 's/^/#   /'
-  grep '^rcpt ' "$work/sink.log" | sed 's/^/#   /'
-  postconf -M 'fm-pool-ip1/unix' 'fm-pool-ip2/unix' 2>&1 | sed 's/^/#   /'
-  postqueue -p 2>&1 | head -20 | sed 's/^/#   /'
-fi
+# The worker may take the two emails in either order; each must leave from its own pool's IP with
+# that pool's HELO name, and the two from different pools (each pool had the most room in turn).
+ok_from="$(echo "$meta" | sed -n 's/.*"remote":"\([^"]*\)","helo":"\([^"]*\)".*/\1 \2/p')"
+gone_from="$(sed -n 's/^rcpt gone@inbox.test from \(.*\) helo \(.*\)$/\1 \2/p' "$work/sink.log" | head -n1)"
+pool_pair() { [ "$1" = "127.0.0.2 mta1.flyttmail.test" ] || [ "$1" = "127.0.0.3 mta2.flyttmail.test" ]; }
+if pool_pair "$ok_from" && pool_pair "$gone_from"; then ok "IP pools: each email left from its pool's IP with that pool's HELO name ($ok_from; $gone_from)"
+else bad "IP pools: sent from '$ok_from' and '$gone_from'"; fi
+check "IP pools: the two emails used different pools" test -n "$ok_from" -a "$ok_from" != "$gone_from"
 check "IP pools: the pool header is removed before delivery" sh -c "! grep -qi '^X-Flyttmail-Pool' '$eml'"
 
 # --- 4. What the MTA must refuse ----------------------------------------------------------

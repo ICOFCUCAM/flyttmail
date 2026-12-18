@@ -30,7 +30,7 @@ owner's action · `PO + Claude` = needs both.
 
 | Stage | Weeks | WPs | Ready | Blocked (onboarding) | Onboarding items to make Ready |
 |-------|-------|----:|------:|---------------------:|-------------------------------|
-| 1 — Core infrastructure | 1–4 | 20 | 0 | 11 | `A-04`, `A-07`, `A-08`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `D-06`, `D-10`, `D-23`, `I-01`, `I-02`, `I-03`, `I-04`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
+| 1 — Core infrastructure | 1–4 | 20 | 0 | 6 | `A-04`, `A-07`, `A-08`, `A-10`, `B-03`, `B-07`, `C-01`, `C-05`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `D-06`, `D-10`, `D-23`, `I-01`, `I-02`, `I-03`, `I-04`, `I-06`, `I-08`, `I-10`, `L-06`, `N-01`, `N-02`, `S-01`, `S-02`, `S-09` |
 | 2 — Developer platform | 5–8 | 14 | 0 | 10 | `A-03`, `A-09`, `D-07`, `D-10`, `D-12`, `D-13`, `D-14`, `D-15`, `I-02`, `L-05`, `N-03`, `S-03`, `S-05` |
 | 3 — Commercial email platform | 9–12 | 13 | 0 | 9 | `B-01`, `B-02`, `D-04`, `D-16`, `D-22`, `I-03`, `L-02`, `L-04`, `L-07`, `L-09`, `S-07` |
 | 4 — Security and intelligence | 13–16 | 10 | 0 | 5 | `A-05`, `A-06`, `C-07`, `C-08`, `C-09`, `D-19`, `I-05`, `I-09`, `N-04` |
@@ -83,7 +83,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 |----|-------|--------------|--------------|------------------|----------|--------|-----------------|
 | 0.1 | 1–4 | Monorepo tooling (Nx or Turborepo) for the Blueprint B §15 layout (§3.9): `apps/`, `packages/`, `services/`, `infrastructure/`, `integrations/`, `tests/`, `database/`, `docs/` | — | `D-01`, `D-02` | Claude | Done | 2026-12-18: npm workspaces + Turborepo; `npx turbo run test typecheck` → 2/2 tasks pass, prototype 18/18 tests |
 | 0.2 | 1–4 | Provision dev/staging/prod on Hetzner via DeployPro: Postgres (EIP-owned; hosting per `D-11`), Redis, S3-compatible object storage, Loki | — | `C-01`, `C-05`, `I-01`, `I-02`, `I-03` | Claude | In progress | 2026-12-18: staging slice live on DEPLOYPRO: project `flyttmail-staging`, URL `https://flyttmail-staging.deploypro.us`, built from `prototype/Dockerfile` on branch `claude/pensive-curie-0qxln8`, SQLite on the persistent volume `data` at `/data`, `DELIVERY_PROVIDERS=log` (sends nothing). `SIGNING_SECRET` and `ADMIN_TOKEN` are only in DEPLOYPRO's encrypted env (write-only). Postgres, Redis, object storage and Loki still wait on `I-01`–`I-03`, `C-01` |
-| 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | Blocked (onboarding) | — |
+| 0.3 | 1–4 | CI: typecheck, tests, migrations, container build, deploy to staging | — | `A-07` | Claude | In progress | 2026-12-18: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) on every push and pull request: all tests and type checks with PostgreSQL 16 (migrations applied by the tenant-isolation suite) and OpenBao 2.7.4 (checksum-verified), failing on any skipped test; MTA e2e; staging image build and start. [Green run](https://github.com/ICOFCUCAM/flyttmail/actions/runs/50355655944). Remaining: deploy to staging from CI (`A-07`: DEPLOYPRO token as an Actions secret) |
 | 0.4 | 1–4 | Secret management in place | — | `A-04`, `D-06` | Claude | In progress | 2026-12-18: code done in [`packages/shared-security/`](../packages/shared-security/README.md): provider interface, secret references, `OpenBaoProvider` (KV v2, transit with context-bound derived keys, AppRole) and `LocalSecretStore` (AES-256-GCM file); repository secret scan. 27/27 tests pass, the OpenBao ones against a real OpenBao 2.7.4 server under a least-privilege AppRole policy. **Remaining:** the production OpenBao node on Hetzner (needs `A-04`; unseal method under `S-09`) |
 | 0.5 | 1–4 | Observability baseline: OpenTelemetry, Prometheus, log aggregation | — | `I-06`, `I-10` | Claude | Blocked (onboarding) | — |
 | 0.6 | 1–4 | Product name settled | — | `B-07`, `D-03`, `L-06` | PO | In progress | Name chosen 2026-12-18 (FlyttMail); waiting on `L-06`, `B-07` |
@@ -194,6 +194,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | WP 0.3 In progress: CI on GitHub Actions (tests with PostgreSQL and OpenBao, no skips; MTA e2e; staging image). AC-1.06 now has CI evidence. Stage 1 blocked count corrected to 6. |
 | 2026-12-18 | WP 1.5: per-IP warm-up pools; the app picks the IP, the MTA sends from it. Prototype 56/56, MTA e2e 28/28. |
 | 2026-12-18 | WP 1.5: separate warm-up limits per mailbox provider (Gmail, Microsoft, Yahoo); prototype 50/50. |
 | 2026-12-18 | Sending domain `mail.flyttmail.com` decided; DNS plan in `docs/dns/`; staging signs with `stg1` (`N-01` decided, `N-02`, `N-03` in progress). |

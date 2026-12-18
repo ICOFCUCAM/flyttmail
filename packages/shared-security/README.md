@@ -58,7 +58,7 @@ BAO_BIN=/path/to/bao npm test --workspace=packages/shared-security
 | `no-secrets-in-repo.test.ts` | Scans every tracked file for private keys and real-looking tokens; prints file and line, never the match. Fake examples must be marked (`EXAMPLEONLY`, `NotAReal`, `<placeholder>`) |
 
 Without `BAO_BIN`, the 10 OpenBao-server tests are **skipped and reported as NOT verified**; nothing is faked. CI
-(`A-07`) must provide the binary so they always run there.
+provides the binary (checksum-verified) so they always run there, and fails if any test is skipped.
 
 **Verified on 2026-12-18:** 27/27 tests pass with OpenBao **v2.7.4**: the official `openbao_2.7.4_linux_amd64.tar.gz`,
 which matched the release's `checksums.txt`. Its cosign/GPG signature was not checked.

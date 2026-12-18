@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v3.0 (2026-12-18).
+> **Status:** Living document, v3.1 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1882,6 +1882,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v3.1: CI on GitHub Actions for every push and pull request (WP 0.3). All tests and type checks run against PostgreSQL 16 and OpenBao, and the run fails if any test is skipped, so AC-1.06 tenant isolation now has CI evidence. The mail-server end-to-end test and the staging image build run too. Deploy from CI waits on a DEPLOYPRO token (`A-07`). |
 | 2026-12-18 | v3.0: Per-IP warm-up pools. Each sending IP has its own limits, including the Gmail/Microsoft/Yahoo ones, and is judged only on the mail it sent. The worker picks the pool with the most room; the MTA sends from that IP through a Postfix transport per IP, chosen by the `X-Flyttmail-Pool` header and removed before delivery. An unknown pool is deferred, never sent from another IP. The NestJS port also carries `emails.ip_pool`. Dedicated IPs for one customer stay in Stage 5. |
 | 2026-12-18 | v2.9: Gmail, Microsoft and Yahoo each get their own warm-up limit besides the total: half the schedule each, judged on their own bounces and complaints. Business domains on Google Workspace or Microsoft 365 are recognised by MX lookup, cached in `mailbox_providers`. The NestJS port also carries that table to Postgres. |
 | 2026-12-18 | v2.8: platform sending domain decided: `mail.flyttmail.com`, with MTA host `mta1.mail.flyttmail.com` and SPF include `_spf.mail.flyttmail.com`. Every record to publish is in [docs/dns/mail.flyttmail.com.md](./dns/mail.flyttmail.com.md). Staging signs with selector `stg1`; production uses `fm1` from OpenBao. Needs `flyttmail.com` registered (`B-07`). |
