@@ -94,7 +94,15 @@ export async function recordCheck(c: pg.PoolClient, organizationId: string, doma
     )
   ).rows[0]!;
   const details = { status, records: checked.map((r, i) => ({ purpose: r.purpose, type: r.type, name: r.name, status: r.status, outcome: outcomes[i] })) };
-  await c.query('INSERT INTO flyttmail.domain_verifications (organization_id, domain_id, result, previous_status, details) VALUES ($1, $2, $3, $4, $5)', [organizationId, domainId, result, d.verification_status, details]);
+  // clock_timestamp(), not the transaction's start: a check that waited for the row lock is recorded after the one it
+  // waited for, so the history reads in the order the checks were decided.
+  await c.query('INSERT INTO flyttmail.domain_verifications (organization_id, domain_id, result, previous_status, details, checked_at) VALUES ($1, $2, $3, $4, $5, clock_timestamp())', [
+    organizationId,
+    domainId,
+    result,
+    d.verification_status,
+    details,
+  ]);
   if (result === 'dns_changed')
     await c.query("INSERT INTO flyttmail.security_events (organization_id, type, severity, details) VALUES ($1, 'domain.dns_changed', 'warning', $2)", [
       organizationId,
