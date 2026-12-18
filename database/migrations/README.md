@@ -19,3 +19,10 @@ PostgreSQL migrations for the plan §3.8 schema with row-level security.
   `mailbox_providers` (the MX classification cache), `dedicated_ip_pools` (forced RLS), `messages.ip_pool`, and an
   index on bounce and complaint events by time for the daily health. Granted to `flyttmail_service` only; the app
   role cannot read or change them.
+- `0006_webhooks.sql` (WP 2.3): `webhook_endpoints` gains the previous secret's reference and expiry (rotation),
+  `updated_at` and checks (`https` URLs, at least one event type, previous reference and expiry set together);
+  `webhook_deliveries` gains the exact body first sent (`payload`, text), `delivered_at`, `updated_at`, one delivery
+  per endpoint and event, and indexes on due deliveries and on the log per endpoint. `webhook_event_type()` maps a
+  stored event type to the contract's webhook type, and a trigger on `email_events` creates the deliveries in the
+  event's transaction (architecture DD-15). Both tables keep the forced RLS of 0001; the trigger runs with the
+  inserting role's rights, so under RLS it sees only the event's organization.

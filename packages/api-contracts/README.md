@@ -77,6 +77,11 @@ Approved by the product owner on 2026-12-18 with contract v1.0. Changing one nee
 **Proposed values to confirm in WP 2.4:** the webhook secret-rotation overlap (24 h) and the receiver timestamp
 tolerance (5 min). These are marked **proposed** in the documents.
 
+**Proposed for v1.1 (needs the product owner's approval, not in the contract yet):** a customer replay operation,
+`POST /v1/webhooks/{id}/deliveries/{delivery_id}/replay`, which sends one delivery again with the same body and
+`webhook-id`. WP 2.3 built replay as an operator route on the API (`/admin/webhook-deliveries/{id}/replay`); the
+customer operation is a thin wrapper once approved. Being a new operation, it is additive (CD-08).
+
 ## Mapping notes (Resend namespace → FlyttMail model)
 
 - `last_event` folds FlyttMail's 13 message states into Resend's 12 values. `accepted`, `queued` and `sending`

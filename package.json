@@ -19,7 +19,8 @@
     "packages/warmup",
     "services/scheduler",
     "services/delivery-worker",
-    "services/inbound-worker"
+    "services/inbound-worker",
+    "services/webhook-worker"
   ],
   "scripts": {
     "test": "turbo run test",

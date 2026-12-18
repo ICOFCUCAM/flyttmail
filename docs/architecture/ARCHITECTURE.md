@@ -1,11 +1,12 @@
 # FlyttMail — Architecture Specification
 
-> **Status:** v1.2. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
+> **Status:** v1.5. v1.0 **approved by the product owner on 2026-12-18** (WP 0.8). The open points in §11 remain open and
 > are tracked there. v1.1 (2026-12-18, WP 1.3) records how idempotency and content storage were built (§4, DD-09,
 > DD-10). v1.2 (2026-12-18, WPs 1.5, 1.9) records how the relay, scheduler and delivery worker were built (§4,
 > DD-11, DD-12); the approved design is unchanged. v1.3 (2026-12-18, WPs 1.5, 5.4 part) adds warm-up and IP pools to
 > the worker (§4, DD-13). v1.4 (2026-12-18, WP 1.5) adds bounce and complaint ingestion in the inbound worker (§4,
-> DD-14).
+> DD-14). v1.5 (2026-12-18, WP 2.3) records how webhooks were built: deliveries are PostgreSQL rows created with the
+> event, not jobs on the `webhooks` queue (§3, §4, DD-15).
 > **Derives from:** [Execution Plan](../EXECUTION_PLAN.md) §1–6 and the frozen baseline ADR-005 (plan §6.0). The plan
 > records *what* is required and why; this document records *how* the system is built. Where they disagree, the plan
 > wins and this document is corrected.
@@ -50,14 +51,14 @@ them.
 | Scheduler | `services/scheduler` | Data | `scheduled_messages`, workflow timers | queue jobs | `flyttmail_service` |
 | Delivery worker | `services/delivery-worker` | Data | `send.transactional`, `send.marketing` | delivery attempts, events | `flyttmail_service` |
 | Campaign worker | `services/campaign-worker` | Data | `campaign.fanout` | messages (marketing stream) | `flyttmail_service` |
-| Webhook worker | `services/webhook-worker` | Data | `webhooks` | HTTP deliveries | `flyttmail_service` |
+| Webhook worker | `services/webhook-worker` | Data | `webhook_deliveries` rows (DD-15; designed as the `webhooks` queue) | HTTP deliveries, the delivery log | `flyttmail_service` |
 | Inbound worker | `services/inbound-worker` | Data (own boundary) | provider feedback, inbound MX | provider events, inbound messages | `flyttmail_service` |
 | Analytics worker | `services/analytics-worker` | Data (consumer) | `events.analytics` | ClickHouse rows, `delivery_metrics` | `flyttmail_service` |
 | Dashboard / admin console | `apps/dashboard`, `apps/admin-console` | Control | the API | — | none (API only) |
 
 **Queues (BullMQ on Redis).** One queue per concern, each with its own dead-letter queue and replay tool:
 `send.transactional`, `send.marketing` (stream isolation, plan §2.2: separate worker pools, so a broadcast cannot delay a
-password reset), `campaign.fanout`, `webhooks`, `workflow.steps`, `events.analytics`. Scheduling uses delayed jobs,
+password reset), `campaign.fanout`, `webhooks` (as built, PostgreSQL rows instead: DD-15), `workflow.steps`, `events.analytics`. Scheduling uses delayed jobs,
 backed by the durable `scheduled_messages` table so Redis loss loses no scheduled mail.
 
 **ADR-004 rules applied.** The data plane reads control-plane configuration (keys, domains, quotas, policies, transports)
@@ -127,6 +128,15 @@ recipient, the return-path host and the envelope id; a complaint by the original
 Each report is applied in one transaction with the message row locked: `delivered`, `bounced` and `complained`
 events, recipient states, suppressions for hard bounces and complaints, the message state from its recipients, and a
 `provider_events` audit row (DD-14). A failure answers `503` and the MTA keeps the report.
+
+**As built (v1.5, WP 2.3):** "send webhook" does not use the `webhooks` queue. A trigger on `email_events` (migration
+0006) writes one `webhook_deliveries` row per subscribed, enabled endpoint in the transaction that records the event;
+the webhook worker ([`services/webhook-worker`](../../services/webhook-worker/README.md)) claims due rows with
+`FOR UPDATE … SKIP LOCKED` as a 60-second lease, builds the payload on the first attempt and stores its exact bytes,
+signs them with Standard Webhooks (both secrets during a rotation), and posts them to the endpoint's vetted public
+address: the host is resolved once, every address must be public, and the connection is pinned to it (no redirects,
+10 s). Retries: 8 attempts, full jitter on caps from 5 s to 10 h. A failure of the secret store or the database is not
+counted as an attempt. A result is recorded only if the delivery was not replayed meanwhile (DD-15).
 
 ## 5. Data and tenancy
 
@@ -209,6 +219,7 @@ bounce and complaint rates per tenant and stream; logs to Loki (`I-10`). Message
 | DD-12 | A `deferred` message is claimable only when it has no `retry_jobs` row; a suspended organization's job is delayed in the queue (held), not failed | A redelivered or duplicate job cannot cut a backoff short; held mail resumes by itself when the organization is reinstated |
 | DD-13 | Warm-up limits are rows per (pool, mailbox group, UTC day), reserved for the whole email before sending and locked in (pool, mailbox_group) order; the pool is named to the MTA by an unsigned `X-Flyttmail-Pool` header put in front of the signed message, only for warm-up transports, and removed by the MTA | Concurrent workers cannot exceed a limit or deadlock; an email is never split across IPs; the DKIM signatures stay valid because the header is outside them and never reaches the recipient |
 | DD-14 | A report from the MTA changes only mail that was handed over; a delay report records an event but never makes the message `deferred`; a report about a `delivery_uncertain` message counts as evidence that it was sent; a complaint is final for its recipient | A `deferred` message without a retry row could be claimed and sent twice (DD-12); the MTA, not the worker, retries after a delay; uncertain mail is reconciled from evidence instead of being resent; a later delivery report cannot hide a complaint |
+| DD-15 | Webhook deliveries are PostgreSQL rows created by a trigger in the event's transaction and claimed by the worker with `SKIP LOCKED` as a lease, instead of jobs on the `webhooks` BullMQ queue; the body is stored as text on the first attempt; the request goes only to the address that was resolved and checked | No event can commit without its deliveries, or be announced and then rolled back, and losing Redis loses none (as DD-11); the delivery row is already the delivery log the API shows; retries and replays sign the same bytes (`jsonb` would reorder keys); a DNS answer that changes between the check and the connection (rebinding) cannot reach an internal address. Costs one polling pass per second per worker |
 
 ## 11. Open points
 

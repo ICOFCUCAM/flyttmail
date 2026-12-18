@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createHarness, adminUrl, type Harness } from '@flyttmail/database/testing';
+import { LocalSecretStore, SecretResolver } from '@flyttmail/shared-security';
 import { CONTRACTS, formatErrors, jsonContent, loadContract, type Contract } from '@flyttmail/api-contracts';
 import { createApp } from '../src/app.ts';
 import type { ApiConfig } from '../src/config.ts';
@@ -19,6 +21,8 @@ export interface Api {
   contract: Contract;
   /** The local content store's directory (bodies and attachments). */
   contentDir: string;
+  /** The secret store the API writes webhook signing secrets to (a throwaway local store). */
+  secrets: SecretResolver;
   call(method: string, url: string, opts?: { token?: string; body?: unknown; raw?: string; headers?: Record<string, string> }): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   admin(method: string, url: string, body?: unknown): Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   /** A new organization on a plan, with its first full-access key. */
@@ -31,6 +35,8 @@ export interface Api {
 export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api> {
   const harness = await createHarness({ appPoolSize: 5 });
   const contentDir = await mkdtemp(join(tmpdir(), 'fm-content-'));
+  const secretsDir = await mkdtemp(join(tmpdir(), 'fm-secrets-'));
+  const secrets = new SecretResolver([new LocalSecretStore({ file: join(secretsDir, 'secrets.json'), masterKeys: { k1: randomBytes(32) }, currentKeyId: 'k1' })]);
   // The same pools as production: login roles that switch to flyttmail_app / flyttmail_service.
   const config: ApiConfig = {
     port: 0,
@@ -45,6 +51,8 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
     bodyLimitBytes: 16 * 1024 * 1024,
     contentDir,
     blockedLinkDomains: ['blocked.example'],
+    secrets,
+    webhookSecretPrefix: 'local:webhooks',
     ...overrides,
   };
   const app = await createApp(config).catch(async (err) => {
@@ -72,6 +80,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
     harness,
     contract,
     contentDir,
+    secrets,
     call,
     admin,
     async org(plan = 'business', name = 'Acme') {
@@ -91,6 +100,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
       await app.close();
       await harness.close();
       await rm(contentDir, { recursive: true, force: true });
+      await rm(secretsDir, { recursive: true, force: true });
     },
   };
 }

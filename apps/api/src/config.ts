@@ -1,6 +1,13 @@
 // API settings from the environment. Secrets (database passwords, ADMIN_TOKEN) come from the secret store
 // (D-06) through the deployment's environment; they are never written to the repository.
+import { LocalSecretStore, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
 import { loadWarmupSettings, type WarmupSettings } from '@flyttmail/warmup';
+
+/** What the API does with the secret store: keep webhook signing secrets (S-09); it never reads them back. */
+export interface SecretWriter {
+  put(reference: string, value: Record<string, string>): Promise<void>;
+  delete(reference: string): Promise<void>;
+}
 
 export interface ApiConfig {
   port: number;
@@ -24,6 +31,29 @@ export interface ApiConfig {
   blockedLinkDomains: string[];
   /** IP warm-up, for the operator routes (/admin/warmup, /admin/ip-pools): the same WARMUP_* as the delivery worker. */
   warmup?: WarmupSettings;
+  /** The secret store for webhook signing secrets; without it webhooks cannot be created (503). */
+  secrets?: SecretWriter;
+  /** Where signing secrets go: `<scheme>:<path>`, e.g. openbao:flyttmail/prod/webhooks (WEBHOOK_SECRET_PREFIX). */
+  webhookSecretPrefix: string;
+}
+
+/** The secret store from OPENBAO_* (managed) or LOCAL_SECRETS_* (self-hosted), as the workers build it. */
+function secretStore(env: NodeJS.ProcessEnv, required: (name: string) => string): SecretResolver | undefined {
+  const stores: SecretStore[] = [];
+  if (env.OPENBAO_ADDR) {
+    stores.push(
+      new OpenBaoProvider({
+        address: env.OPENBAO_ADDR,
+        auth: { method: 'approle', roleId: required('OPENBAO_ROLE_ID'), secretId: required('OPENBAO_SECRET_ID') },
+        kvMount: env.OPENBAO_KV_MOUNT,
+        transitMount: env.OPENBAO_TRANSIT_MOUNT,
+      }),
+    );
+  }
+  if (env.LOCAL_SECRETS_FILE) {
+    stores.push(new LocalSecretStore({ file: env.LOCAL_SECRETS_FILE, masterKeys: { k1: Buffer.from(required('LOCAL_SECRETS_KEY'), 'base64') }, currentKeyId: 'k1' }));
+  }
+  return stores.length > 0 ? new SecretResolver(stores) : undefined;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -45,9 +75,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     bodyLimitBytes: Number(env.BODY_LIMIT_BYTES ?? 40 * 1024 * 1024),
     contentDir: env.CONTENT_DIR || 'data/content',
     warmup: loadWarmupSettings(env),
+    secrets: secretStore(env, required),
+    webhookSecretPrefix: env.WEBHOOK_SECRET_PREFIX || (env.OPENBAO_ADDR ? `openbao:flyttmail/${production ? 'prod' : 'dev'}/webhooks` : 'local:webhooks'),
     blockedLinkDomains: (env.BLOCKED_LINK_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean),
   };
   if (config.adminToken && config.adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
+  if (!/^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._/-]*[a-z0-9]$/i.test(config.webhookSecretPrefix)) throw new Error('WEBHOOK_SECRET_PREFIX must look like openbao:flyttmail/prod/webhooks');
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535) throw new Error('PORT must be a port number');
   for (const role of [config.databaseAppRole, config.databaseServiceRole]) {
     if (role && !/^[a-z_][a-z0-9_]*$/.test(role)) throw new Error(`Database role "${role}" is not a plain role name`);

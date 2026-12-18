@@ -14,7 +14,9 @@
   "dependencies": {
     "@flyttmail/content-store": "*",
     "@flyttmail/database": "*",
+    "@flyttmail/shared-security": "*",
     "@flyttmail/warmup": "*",
+    "@flyttmail/webhook-worker": "*",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-fastify": "^12.7.3",
@@ -32,6 +34,7 @@
     "@types/pg": "^8.23.1",
     "bullmq": "^6.7.16",
     "mailauth": "^8.2.1",
+    "standardwebhooks": "^1.1.1",
     "typescript": "^7.1.2"
   }
 }
