@@ -89,7 +89,7 @@ Plan: [§8.2](./EXECUTION_PLAN.md).
 | 0.8 | 1–4 | Architecture specification | 0.7 | — | Claude | In progress | 2026-12-18: [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) v0.1 written; awaiting PO review |
 | 0.9 | 1–4 | API contracts | 0.8 | `D-10` | Claude | Blocked (onboarding) | — |
 | 0.10 | 1–4 | Database schema | 0.8 | — | Claude | Done | 2026-12-18: [`0001_initial_schema.sql`](../database/migrations/0001_initial_schema.sql) (49 tables, forced RLS on 46); [`tenant-isolation.test.ts`](../tests/security/tenant-isolation.test.ts) 13/13 pass on PostgreSQL 16.15, incl. pooled-connection and service-role cases |
-| 0.11 | 1–4 | Milestone acceptance criteria | 0.8 | — | Claude drafts · PO approves | Waiting (WPs) | — |
+| 0.11 | 1–4 | Milestone acceptance criteria | 0.8 | — | Claude drafts · PO approves | In progress | 2026-12-18: [`ACCEPTANCE_CRITERIA.md`](ACCEPTANCE_CRITERIA.md) v0.1 drafted with evidence template; awaiting PO approval |
 | 1.1 | 1–4 | Port accounts, API keys, auth, rate limits and quotas to NestJS + Postgres | 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11 | — | Claude | Waiting (WPs) | — |
 | 1.2 | 1–4 | Domains: DKIM generation, DNS records, verification job (re-check every 24h) | — | `N-01`, `N-02` | Claude | Blocked (onboarding) | — |
 | 1.3 | 1–4 | Send API: single, batch, idempotency, validation, content screening | 1.1 | — | Claude | Waiting (WPs) | — |
@@ -192,6 +192,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | WP 0.11 in progress: acceptance criteria v0.1 drafted, awaiting PO approval. |
 | 2026-12-18 | WP 0.10 Done (schema, RLS, 13/13 isolation tests). WP 0.8 in progress (spec v0.1 written, awaiting review). |
 | 2026-12-18 | WP 0.1 Done (Turborepo workspaces, tests and typecheck pass). WP 0.7 in progress (restructure done; private pending). |
 | 2026-12-18 | Brand changed to FlyttMail; product repository is `ICOFCUCAM/flyttmail` once made private (`A-10`). |
