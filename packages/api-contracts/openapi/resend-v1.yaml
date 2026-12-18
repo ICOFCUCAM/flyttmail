@@ -1,0 +1,1553 @@
+openapi: 3.1.0
+info:
+  title: FlyttMail Resend-compatible API
+  version: 1.0.0-draft
+  summary: Layer A of the Resend compatibility architecture (plan §3.6), served under /api/resend/v1.
+  description: |
+    This namespace lets applications that use an official Resend SDK switch to FlyttMail by changing only the base
+    URL and the API key (acceptance criterion AC-2.04). It **translates** requests into the FlyttMail message model;
+    it does not run a second email engine (plan §3.6).
+
+    **Reference SDK.** Request and response shapes follow the official Resend Node.js SDK, package `resend` version
+    6.48.0 (decision `D-10`: Node.js SDK major 6 first). The SDK reads the base URL from the `baseUrl` constructor
+    option or the `RESEND_BASE_URL` environment variable. Point either at `https://<host>/api/resend/v1`.
+
+    **No "drop-in compatible" claim** is made until the formal compatibility suite of WP 2.7 passes against both
+    Resend (reference, onboarding item `A-09`) and FlyttMail (plan §3.6, Layer B).
+
+    **Status of this document.** Draft contract, WP 0.9. Nothing serves this namespace yet; WP 2.7 implements it.
+    The contract tests in `packages/api-contracts/tests/` check that this document is valid, that its examples
+    match its schemas, and that the real Resend SDK's requests and response handling match it.
+
+    **Scope.** Operations marked `x-flyttmail-support` are in contract v1.0. Resend resources outside the scope of
+    plan §3.6 Layer A are listed in `x-flyttmail-out-of-scope` with the work package that would add them.
+
+    **Success codes.** This namespace returns the codes Resend returns (`200` for a send), so that SDKs and
+    applications see the same behaviour. The native `/v1` API returns `202 Accepted` for a send instead.
+  license:
+    name: Proprietary. All rights reserved.
+    identifier: LicenseRef-Proprietary
+x-flyttmail-reference-sdk:
+  package: resend
+  version: 6.48.0
+  base-url-option: baseUrl
+  base-url-env: RESEND_BASE_URL
+x-flyttmail-out-of-scope:
+  - resource: audiences / segments / contacts / contact-properties / topics
+    reason: Marketing contact management; native equivalents arrive in Stage 3
+    work-package: '3.1'
+  - resource: broadcasts
+    reason: Campaigns; Stage 3
+    work-package: '3.2'
+  - resource: automations / events
+    reason: Automation engine; Stage 3
+    work-package: '3.3'
+  - resource: inboxes / emails/receiving
+    reason: Inbound email is a separate pipeline (plan §2.6)
+    work-package: '3.8'
+  - resource: emails/{id}/share, emails/metrics, logs, usage
+    reason: Not in plan §3.6 Layer A
+    work-package: '2.7'
+  - resource: domains/{id}/connect-link, domains/forge, domains/claims, oauth-grants
+    reason: Resend-specific product features with no FlyttMail equivalent planned
+    work-package: none
+  - resource: suppressions
+    reason: Served natively at /v1/suppressions; a Resend-shaped mapping is decided in WP 2.7
+    work-package: '2.7'
+servers:
+  - url: https://api.flyttmail.example/api/resend/v1
+    description: Placeholder host. The production host name depends on onboarding item B-07.
+security:
+  - bearerAuth: []
+tags:
+  - name: Emails
+  - name: Domains
+  - name: API keys
+  - name: Templates
+  - name: Webhooks
+paths:
+  /emails:
+    post:
+      tags: [Emails]
+      operationId: sendEmail
+      summary: Send an email
+      description: |
+        Validates and persists the message, then acknowledges it. A message is persisted before it is acknowledged
+        (plan §3.4). With `scheduled_at`, the message waits in state `scheduled`.
+
+        **Idempotency.** With an `Idempotency-Key`, a repeated request with the same key and the same body returns
+        the first response and sends nothing. The same key with a different body returns `409`
+        `invalid_idempotent_request`. Two requests with the same key in flight at once: one wins, the other gets
+        `409` `concurrent_idempotent_requests`.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: emails.send / emails.create
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendEmailRequest' }
+            example:
+              from: Acme <onboarding@acme.example>
+              to: [delivered@acme.example]
+              subject: Hello world
+              html: <p>It works</p>
+              tags: [{ name: category, value: confirm_email }]
+      responses:
+        '200':
+          description: Accepted and persisted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdObject' }
+              example: { id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794 }
+        '400': { $ref: '#/components/responses/InvalidIdempotencyKey' }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      tags: [Emails]
+      operationId: listEmails
+      summary: List sent emails
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: emails.list
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of emails, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                    to: [delivered@acme.example]
+                    from: Acme <onboarding@acme.example>
+                    created_at: '2026-12-18 10:15:02.123456+00'
+                    subject: Hello world
+                    bcc: null
+                    cc: null
+                    reply_to: null
+                    last_event: delivered
+                    scheduled_at: null
+                    message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /emails/batch:
+    post:
+      tags: [Emails]
+      operationId: sendBatch
+      summary: Send up to 100 emails in one request
+      description: |
+        `x-batch-validation: strict` (the default) is all-or-nothing: one invalid email rejects the whole batch with
+        `422`. `permissive` accepts the valid emails and lists the invalid ones in `errors` by index. Attachments
+        and `scheduled_at` are not accepted in a batch.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: batch.send / batch.create
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/BatchValidation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items: { $ref: '#/components/schemas/BatchEmail' }
+            example:
+              - from: Acme <onboarding@acme.example>
+                to: [foo@acme.example]
+                subject: Hello
+                html: <p>One</p>
+              - from: Acme <onboarding@acme.example>
+                to: [bar@acme.example]
+                subject: Hello
+                text: Two
+      responses:
+        '200':
+          description: The ids of the accepted emails, in request order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResponse' }
+              example:
+                data:
+                  - { id: ae2014de-c168-4c61-8267-70d2662a1ce1 }
+                  - { id: faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb }
+        '400': { $ref: '#/components/responses/InvalidIdempotencyKey' }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /emails/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Emails]
+      operationId: getEmail
+      summary: Retrieve an email
+      description: |
+        `last_event` maps the FlyttMail message state (plan §3.4) onto Resend's values: `accepted`, `queued` and
+        `sending` → `queued`; `deferred` → `delivery_delayed`; `delivery_uncertain` → `sent` (the provider may have
+        accepted it; see plan §3.7); the other states keep their name.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: emails.get
+      responses:
+        '200':
+          description: The email.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Email' }
+              example:
+                object: email
+                id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                to: [delivered@acme.example]
+                from: Acme <onboarding@acme.example>
+                created_at: '2026-12-18 10:15:02.123456+00'
+                subject: Hello world
+                html: <p>It works</p>
+                text: null
+                bcc: null
+                cc: null
+                reply_to: null
+                last_event: delivered
+                scheduled_at: null
+                message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+                tags: [{ name: category, value: confirm_email }]
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Emails]
+      operationId: updateEmail
+      summary: Reschedule a scheduled email
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: emails.update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scheduled_at]
+              properties:
+                scheduled_at: { $ref: '#/components/schemas/ScheduledAt' }
+            example: { scheduled_at: '2026-12-19T09:00:00.000Z' }
+      responses:
+        '200':
+          description: Rescheduled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailRef' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /emails/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Emails]
+      operationId: cancelEmail
+      summary: Cancel a scheduled email
+      description: Only an email in state `scheduled` can be canceled ("where supported" in plan §3.6).
+      x-flyttmail-support: where-supported
+      x-flyttmail-sdk-method: emails.cancel
+      responses:
+        '200':
+          description: Canceled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailRef' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /domains:
+    post:
+      tags: [Domains]
+      operationId: createDomain
+      summary: Add a sending domain
+      description: |
+        Returns the DNS records to publish, in Resend's record shape (plan §3.6). `region` is accepted for
+        compatibility; FlyttMail maps it to its own data-residency setting (decision `D-05`) and echoes the value
+        it was given.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDomainRequest' }
+            example: { name: acme.example }
+      responses:
+        '200':
+          description: Created; records are pending.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainCreated' }
+              example:
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                created_at: '2026-12-18 10:15:02.123456+00'
+                status: not_started
+                region: eu-west-1
+                capabilities: { sending: enabled, receiving: disabled }
+                records:
+                  - { record: SPF, name: send, type: MX, ttl: Auto, status: not_started, value: feedback-smtp.eu-west-1.amazonses.com, priority: 10 }
+                  - { record: SPF, name: send, value: '"v=spf1 include:amazonses.com ~all"', type: TXT, ttl: Auto, status: not_started }
+                  - { record: DKIM, name: fm._domainkey, value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQ', type: TXT, status: not_started, ttl: Auto }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [Domains]
+      operationId: listDomains
+      summary: List domains
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.list
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of domains.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                    name: acme.example
+                    status: verified
+                    created_at: '2026-12-18 10:15:02.123456+00'
+                    region: eu-west-1
+                    capabilities: { sending: enabled, receiving: disabled }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+  /domains/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Domains]
+      operationId: getDomain
+      summary: Retrieve a domain and its DNS records
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.get
+      responses:
+        '200':
+          description: The domain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainDetail' }
+              example:
+                object: domain
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: verified
+                created_at: '2026-12-18 10:15:02.123456+00'
+                region: eu-west-1
+                capabilities: { sending: enabled, receiving: disabled }
+                open_tracking: false
+                click_tracking: false
+                records:
+                  - { record: DKIM, name: fm._domainkey, value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQ', type: TXT, status: verified, ttl: Auto }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Domains]
+      operationId: updateDomain
+      summary: Update domain tracking and TLS settings
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateDomainRequest' }
+            example: { open_tracking: false, click_tracking: true, tls: enforced }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainRef' }
+              example: { object: domain, id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Domains]
+      operationId: removeDomain
+      summary: Remove a domain
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.remove
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainDeleted' }
+              example: { object: domain, id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0, deleted: true }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /domains/{id}/verify:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Domains]
+      operationId: verifyDomain
+      summary: Start DNS verification
+      description: Verification runs asynchronously; read the domain to see the outcome.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: domains.verify
+      responses:
+        '200':
+          description: Verification started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainRef' }
+              example: { object: domain, id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api-keys:
+    post:
+      tags: [API keys]
+      operationId: createApiKey
+      summary: Create an API key
+      description: |
+        Platform-native equivalent (plan §3.6). `full_access` maps to the FlyttMail scope `full_access`;
+        `sending_access` maps to `emails:send`; `domain_id` restricts the key to one sending domain (the
+        domain-scoped key). The token is returned once and never stored: only its SHA-256 hash is kept.
+        Issued tokens start with `fm_`, not `re_`.
+      x-flyttmail-support: native-equivalent
+      x-flyttmail-sdk-method: apiKeys.create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApiKeyRequest' }
+            example: { name: Production, permission: sending_access, domain_id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0 }
+      responses:
+        '200':
+          description: Created. The token is shown once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyCreated' }
+              example: { id: dacf4072-4119-4d88-932f-6202748ac7c8, token: fm_live_ab12_EXAMPLEONLYNOTAREALKEY000 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [API keys]
+      operationId: listApiKeys
+      summary: List API keys
+      x-flyttmail-support: native-equivalent
+      x-flyttmail-sdk-method: apiKeys.list
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of keys. Tokens are never returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { id: dacf4072-4119-4d88-932f-6202748ac7c8, name: Production, created_at: '2026-12-18 10:15:02.123456+00', last_used_at: null }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+  /api-keys/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [API keys]
+      operationId: updateApiKey
+      summary: Rename an API key
+      x-flyttmail-support: native-equivalent
+      x-flyttmail-sdk-method: apiKeys.update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 50 }
+            example: { name: Production (EU) }
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyRef' }
+              example: { object: api_key, id: dacf4072-4119-4d88-932f-6202748ac7c8 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [API keys]
+      operationId: removeApiKey
+      summary: Revoke an API key
+      description: Revocation is immediate. A key cannot revoke itself (`422` `validation_error`).
+      x-flyttmail-support: native-equivalent
+      x-flyttmail-sdk-method: apiKeys.remove
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyDeleted' }
+              example: { object: api_key, id: dacf4072-4119-4d88-932f-6202748ac7c8, deleted: true }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /templates:
+    post:
+      tags: [Templates]
+      operationId: createTemplate
+      summary: Create a template (draft)
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTemplateRequest' }
+            example:
+              name: welcome
+              subject: Welcome, {{{NAME}}}
+              html: <p>Hi {{{NAME}}}</p>
+              variables: [{ key: NAME, type: string, fallback_value: there }]
+      responses:
+        '200':
+          description: Created as a draft.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateRef' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [Templates]
+      operationId: listTemplates
+      summary: List templates
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.list
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of templates.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - id: 34a080c9-b17d-4187-ad80-5af20266e535
+                    name: welcome
+                    status: published
+                    alias: null
+                    published_at: '2026-12-18 10:20:00.000000+00'
+                    created_at: '2026-12-18 10:15:02.123456+00'
+                    updated_at: '2026-12-18 10:20:00.000000+00'
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+  /templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TemplateIdentifier'
+    get:
+      tags: [Templates]
+      operationId: getTemplate
+      summary: Retrieve a template by id or alias
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.get
+      responses:
+        '200':
+          description: The template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+              example:
+                object: template
+                id: 34a080c9-b17d-4187-ad80-5af20266e535
+                name: welcome
+                subject: Welcome, {{{NAME}}}
+                html: <p>Hi {{{NAME}}}</p>
+                text: null
+                status: published
+                alias: null
+                from: null
+                reply_to: null
+                variables:
+                  - { key: NAME, type: string, fallback_value: there, created_at: '2026-12-18 10:15:02.123456+00', updated_at: '2026-12-18 10:15:02.123456+00' }
+                published_at: '2026-12-18 10:20:00.000000+00'
+                created_at: '2026-12-18 10:15:02.123456+00'
+                updated_at: '2026-12-18 10:20:00.000000+00'
+                has_unpublished_versions: false
+                current_version_id: 0b5b5d47-0f7e-4e60-8a2a-5a1bb0e0f7a1
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Templates]
+      operationId: updateTemplate
+      summary: Update a template (creates a new draft version)
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTemplateRequest' }
+            example: { subject: 'Welcome aboard, {{{NAME}}}' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateRef' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Templates]
+      operationId: removeTemplate
+      summary: Remove a template
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.remove
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateDeleted' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, deleted: true }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /templates/{id}/publish:
+    parameters:
+      - $ref: '#/components/parameters/TemplateIdentifier'
+    post:
+      tags: [Templates]
+      operationId: publishTemplate
+      summary: Publish the current draft version
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.publish
+      responses:
+        '200':
+          description: Published.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateRef' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /templates/{id}/duplicate:
+    parameters:
+      - $ref: '#/components/parameters/TemplateIdentifier'
+    post:
+      tags: [Templates]
+      operationId: duplicateTemplate
+      summary: Duplicate a template as a new draft
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: templates.duplicate
+      responses:
+        '200':
+          description: The new template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateRef' }
+              example: { object: template, id: 7e1f3c2a-55d0-4b8e-9c1f-2f5c7c1e9b10 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks:
+    post:
+      tags: [Webhooks]
+      operationId: createWebhook
+      summary: Create a webhook endpoint
+      description: |
+        The signing secret is returned here and by `GET /webhooks/{id}`, as in Resend. FlyttMail stores it in the
+        secret store and keeps only a reference in the database (plan §5.1, onboarding item `S-09`). Endpoints must
+        use `https`. Event names supported in contract v1.0 are listed in `WebhookEvent`.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateWebhookRequest' }
+            example: { endpoint: 'https://hooks.acme.example/flyttmail', events: [email.delivered, email.bounced] }
+      responses:
+        '200':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookCreated' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, signing_secret: whsec_RXhhbXBsZU9ubHlOb3RBUmVhbFNlY3JldDAw }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [Webhooks]
+      operationId: listWebhooks
+      summary: List webhook endpoints
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.list
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of endpoints.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, endpoint: 'https://hooks.acme.example/flyttmail', created_at: '2026-12-18 10:15:02.123456+00', status: enabled, events: [email.delivered, email.bounced] }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+  /webhooks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Webhooks]
+      operationId: getWebhook
+      summary: Retrieve a webhook endpoint
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.get
+      responses:
+        '200':
+          description: The endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDetail' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, created_at: '2026-12-18 10:15:02.123456+00', status: enabled, endpoint: 'https://hooks.acme.example/flyttmail', events: [email.delivered, email.bounced], signing_secret: whsec_RXhhbXBsZU9ubHlOb3RBUmVhbFNlY3JldDAw }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Webhooks]
+      operationId: updateWebhook
+      summary: Update a webhook endpoint
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateWebhookRequest' }
+            example: { status: disabled }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookRef' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11 }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Webhooks]
+      operationId: removeWebhook
+      summary: Remove a webhook endpoint
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.remove
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeleted' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, deleted: true }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/signing-secret/rotate:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookSigningSecret
+      summary: Rotate the signing secret
+      description: |
+        Returns the new secret. During a 24-hour overlap FlyttMail signs each delivery with both the old and the new
+        secret (two space-separated entries in `webhook-signature`), so receivers can switch without dropping
+        deliveries. The overlap length is a **proposed** value, to be confirmed in WP 2.4.
+      x-flyttmail-support: yes
+      x-flyttmail-sdk-method: webhooks.rotateSigningSecret
+      responses:
+        '200':
+          description: Rotated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookCreated' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, signing_secret: whsec_TmV3RXhhbXBsZU9ubHlOb3RBUmVhbFNlY3I= }
+        '401': { $ref: '#/components/responses/MissingApiKey' }
+        '403': { $ref: '#/components/responses/InvalidApiKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+webhooks:
+  emailEvent:
+    post:
+      operationId: emailEventDelivery
+      summary: Email event delivered to a webhook endpoint
+      description: |
+        **Signature scheme: Standard Webhooks** (https://www.standardwebhooks.com), the scheme the Resend SDK's
+        `webhooks.verify()` checks. Each delivery carries three headers:
+
+        - `webhook-id`: unique per event; the same on every retry, so receivers can de-duplicate.
+        - `webhook-timestamp`: Unix seconds when the attempt was signed.
+        - `webhook-signature`: `v1,<base64 HMAC-SHA256>` over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed
+          with the base64-decoded part of the signing secret after `whsec_`. Several space-separated entries may
+          appear during secret rotation; a match on any one is valid.
+
+        Receivers should reject timestamps more than 5 minutes from their clock. Delivery is at least once; a
+        `2xx` reply within 10 seconds counts as delivered, anything else is retried with backoff (WP 2.4).
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailEventPayload' }
+            example:
+              type: email.delivered
+              created_at: '2026-12-18T10:15:04.000Z'
+              data:
+                created_at: '2026-12-18T10:15:02.123Z'
+                email_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+                from: Acme <onboarding@acme.example>
+                to: [delivered@acme.example]
+                subject: Hello world
+                tags: { category: confirm_email }
+      responses:
+        '200': { description: Received. Any 2xx counts as delivered. }
+  domainEvent:
+    post:
+      operationId: domainEventDelivery
+      summary: Domain event delivered to a webhook endpoint
+      description: Same headers and signature scheme as `emailEvent`.
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DomainEventPayload' }
+            example:
+              type: domain.updated
+              created_at: '2026-12-18T10:20:00.000Z'
+              data:
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: verified
+                created_at: '2026-12-18 10:15:02.123456+00'
+                region: eu-west-1
+                records:
+                  - { record: DKIM, name: fm._domainkey, value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQ', type: TXT, status: verified, ttl: Auto }
+      responses:
+        '200': { description: Received. Any 2xx counts as delivered. }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'A FlyttMail API key (`fm_…`) sent as `Authorization: Bearer <key>`.'
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TemplateIdentifier:
+      name: id
+      in: path
+      required: true
+      description: Template id (uuid) or alias.
+      schema: { type: string, minLength: 1, maxLength: 256 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Unique per logical request; kept for 24 hours. 1–256 characters.
+      schema: { type: string, minLength: 1, maxLength: 256 }
+    BatchValidation:
+      name: x-batch-validation
+      in: header
+      required: false
+      schema: { type: string, enum: [strict, permissive], default: strict }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    After:
+      name: after
+      in: query
+      required: false
+      description: Return items after this id. Not combinable with `before`.
+      schema: { type: string }
+    Before:
+      name: before
+      in: query
+      required: false
+      description: Return items before this id. Not combinable with `after`.
+      schema: { type: string }
+    WebhookId:
+      name: webhook-id
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    WebhookTimestamp:
+      name: webhook-timestamp
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[0-9]{10}$' }
+    WebhookSignature:
+      name: webhook-signature
+      in: header
+      required: true
+      schema: { type: string, pattern: '^v1,[A-Za-z0-9+/=]+( v1,[A-Za-z0-9+/=]+)*$' }
+  responses:
+    ValidationError:
+      description: The request is invalid. `name` says how.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 422, name: validation_error, message: 'The `to` field must be a valid email address.' }
+    MissingApiKey:
+      description: No API key was sent.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 401, name: missing_api_key, message: Missing API key in the authorization header. }
+    InvalidApiKey:
+      description: The key is invalid, revoked, suspended, or not allowed this operation (`restricted_api_key`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 403, name: invalid_api_key, message: API key is invalid. }
+    NotFound:
+      description: No such resource in this organization. Resources of other organizations also return 404.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 404, name: not_found, message: The requested resource was not found. }
+    InvalidIdempotencyKey:
+      description: The `Idempotency-Key` header is malformed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 400, name: invalid_idempotency_key, message: The key must be between 1-256 chars. }
+    IdempotencyConflict:
+      description: Same key with a different body (`invalid_idempotent_request`), or same key in flight (`concurrent_idempotent_requests`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 409, name: invalid_idempotent_request, message: Same idempotency key used with a different request payload. }
+    RateLimited:
+      description: Rate limit or quota exceeded. `Retry-After` gives the wait in seconds.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 429, name: rate_limit_exceeded, message: Too many requests. Please limit the number of requests per second. }
+    InternalError:
+      description: Unexpected server error. Nothing was persisted unless the error says otherwise.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { statusCode: 500, name: internal_server_error, message: An unexpected error occurred. }
+  schemas:
+    Error:
+      type: object
+      description: |
+        Resend's error body. The SDK returns it unchanged as `error`. FlyttMail sends the same three fields and adds
+        nothing that the SDK would surface differently.
+      required: [statusCode, name, message]
+      properties:
+        statusCode: { type: [integer, 'null'] }
+        name:
+          type: string
+          enum: [invalid_idempotency_key, validation_error, missing_api_key, restricted_api_key, invalid_api_key, not_found, method_not_allowed, invalid_idempotent_request, concurrent_idempotent_requests, invalid_attachment, invalid_from_address, invalid_access, invalid_parameter, invalid_region, missing_required_field, monthly_quota_exceeded, daily_quota_exceeded, rate_limit_exceeded, security_error, application_error, internal_server_error]
+        message: { type: string }
+    IdObject:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    Timestamp:
+      type: string
+      description: Resend's timestamp format, for example `2026-12-18 10:15:02.123456+00`.
+      minLength: 10
+    ScheduledAt:
+      type: string
+      description: ISO 8601 date-time, or natural language as Resend accepts (for example `in 1 hour`).
+      minLength: 1
+    Address:
+      type: string
+      description: '`email@example.com` or `Name <email@example.com>`.'
+      minLength: 3
+      maxLength: 998
+    AddressList:
+      oneOf:
+        - { $ref: '#/components/schemas/Address' }
+        - { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/Address' } }
+    Tag:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}$' }
+        value: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}$' }
+    Attachment:
+      type: object
+      additionalProperties: false
+      description: Either `content` (base64) or `path` (a URL FlyttMail fetches). Total size per email at most 40 MB.
+      properties:
+        content: { type: string, contentEncoding: base64 }
+        filename: { type: string, maxLength: 255 }
+        path: { type: string, format: uri }
+        content_type: { type: string }
+        content_id: { type: string }
+      anyOf:
+        - required: [content]
+        - required: [path]
+    SendEmailRequest:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        from: { $ref: '#/components/schemas/Address' }
+        to: { $ref: '#/components/schemas/AddressList' }
+        subject: { type: string, minLength: 1, maxLength: 998 }
+        bcc: { $ref: '#/components/schemas/AddressList' }
+        cc: { $ref: '#/components/schemas/AddressList' }
+        reply_to: { $ref: '#/components/schemas/AddressList' }
+        html: { type: string }
+        text: { type: string }
+        headers:
+          type: object
+          description: Custom headers. Headers that FlyttMail sets itself (From, To, Subject, Message-ID, DKIM-Signature, …) are rejected.
+          additionalProperties: { type: string }
+        tags: { type: array, items: { $ref: '#/components/schemas/Tag' } }
+        attachments: { type: array, items: { $ref: '#/components/schemas/Attachment' } }
+        scheduled_at: { $ref: '#/components/schemas/ScheduledAt' }
+        template:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { type: string, minLength: 1 }
+            variables:
+              type: object
+              additionalProperties: { type: [string, number] }
+        topic_id: { type: [string, 'null'] }
+      oneOf:
+        - description: Content given directly.
+          required: [from, subject]
+          anyOf:
+            - required: [html]
+            - required: [text]
+          not: { required: [template] }
+        - description: Content from a published template; from and subject default to the template's.
+          required: [template]
+          not:
+            anyOf:
+              - required: [html]
+              - required: [text]
+    BatchEmail:
+      description: As `SendEmailRequest`, without attachments or scheduling.
+      allOf:
+        - $ref: '#/components/schemas/SendEmailRequest'
+        - not:
+            anyOf:
+              - required: [attachments]
+              - required: [scheduled_at]
+    BatchResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/IdObject' }
+        errors:
+          description: 'Only with `x-batch-validation: permissive`.'
+          type: array
+          items:
+            type: object
+            required: [index, message]
+            properties:
+              index: { type: integer, minimum: 0 }
+              message: { type: string }
+    LastEvent:
+      type: string
+      enum: [bounced, canceled, clicked, complained, delivered, delivery_delayed, failed, opened, queued, scheduled, sent, suppressed]
+    EmailSummary:
+      type: object
+      required: [id, from, to, subject, created_at, last_event, bcc, cc, reply_to, scheduled_at, message_id]
+      properties:
+        id: { type: string, format: uuid }
+        from: { type: string }
+        to: { type: array, items: { type: string } }
+        cc: { type: [array, 'null'], items: { type: string } }
+        bcc: { type: [array, 'null'], items: { type: string } }
+        reply_to: { type: [array, 'null'], items: { type: string } }
+        subject: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        scheduled_at: { type: [string, 'null'] }
+        last_event: { $ref: '#/components/schemas/LastEvent' }
+        message_id: { type: string }
+        topic_id: { type: [string, 'null'] }
+    Email:
+      allOf:
+        - $ref: '#/components/schemas/EmailSummary'
+        - type: object
+          required: [object, html, text]
+          properties:
+            object: { const: email }
+            html: { type: [string, 'null'] }
+            text: { type: [string, 'null'] }
+            tags: { type: array, items: { $ref: '#/components/schemas/Tag' } }
+    EmailList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/EmailSummary' } }
+    EmailRef:
+      type: object
+      required: [object, id]
+      properties:
+        object: { const: email }
+        id: { type: string, format: uuid }
+    DomainRegion:
+      type: string
+      enum: [us-east-1, eu-west-1, sa-east-1, ap-northeast-1]
+    DomainCapabilities:
+      type: object
+      required: [sending, receiving]
+      properties:
+        sending: { type: string, enum: [enabled, disabled] }
+        receiving: { type: string, enum: [enabled, disabled] }
+    CreateDomainRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 3, maxLength: 253 }
+        region: { $ref: '#/components/schemas/DomainRegion' }
+        custom_return_path: { type: string, maxLength: 63 }
+        capabilities:
+          type: object
+          additionalProperties: false
+          properties:
+            sending: { type: string, enum: [enabled, disabled] }
+            receiving: { type: string, enum: [enabled, disabled] }
+        open_tracking: { type: boolean }
+        click_tracking: { type: boolean }
+        tls: { type: string, enum: [enforced, opportunistic] }
+        tracking_subdomain: { type: string, maxLength: 63 }
+    UpdateDomainRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        open_tracking: { type: boolean }
+        click_tracking: { type: boolean }
+        tls: { type: string, enum: [enforced, opportunistic] }
+        capabilities:
+          type: object
+          additionalProperties: false
+          properties:
+            sending: { type: string, enum: [enabled, disabled] }
+            receiving: { type: string, enum: [enabled, disabled] }
+        tracking_subdomain: { type: string, maxLength: 63 }
+    DomainStatus:
+      type: string
+      enum: [pending, verified, failed, not_started, partially_verified, partially_failed]
+    DomainRecord:
+      type: object
+      description: |
+        Resend's DNS record shape. FlyttMail record purposes map as: `dkim` → `DKIM`; `spf` and `return_path` →
+        `SPF` (TXT and MX on the return-path host); `mx_inbound` → `Receiving`; `tracking` → `Tracking`. The
+        `dmarc` record FlyttMail recommends has no Resend equivalent and is returned only by the native API.
+      required: [record, name, value, type, ttl, status]
+      properties:
+        record: { type: string, enum: [SPF, DKIM, Receiving, Tracking, TrackingCAA] }
+        name: { type: string }
+        value: { type: string }
+        type: { type: string, enum: [MX, TXT, CNAME, CAA] }
+        ttl: { type: string }
+        status: { type: string, enum: [pending, verified, failed, temporary_failure, not_started] }
+        priority: { type: integer }
+        routing_policy: { type: string }
+        proxy_status: { type: string, enum: [enable, disable] }
+    Domain:
+      type: object
+      required: [id, name, status, created_at, region, capabilities]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        region: { $ref: '#/components/schemas/DomainRegion' }
+        capabilities: { $ref: '#/components/schemas/DomainCapabilities' }
+        open_tracking: { type: boolean }
+        click_tracking: { type: boolean }
+        tracking_subdomain: { type: string }
+    DomainCreated:
+      allOf:
+        - $ref: '#/components/schemas/Domain'
+        - type: object
+          required: [records]
+          properties:
+            records: { type: array, items: { $ref: '#/components/schemas/DomainRecord' } }
+    DomainDetail:
+      allOf:
+        - $ref: '#/components/schemas/DomainCreated'
+        - type: object
+          required: [object]
+          properties:
+            object: { const: domain }
+    DomainList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Domain' } }
+    DomainRef:
+      type: object
+      required: [object, id]
+      properties:
+        object: { const: domain }
+        id: { type: string, format: uuid }
+    DomainDeleted:
+      allOf:
+        - $ref: '#/components/schemas/DomainRef'
+        - type: object
+          required: [deleted]
+          properties:
+            deleted: { type: boolean }
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 50 }
+        permission: { type: string, enum: [full_access, sending_access], default: full_access }
+        domain_id: { type: string, format: uuid, description: Only with `sending_access`. }
+    ApiKeyCreated:
+      type: object
+      required: [id, token]
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string, pattern: '^fm_' }
+    ApiKey:
+      type: object
+      required: [id, name, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        last_used_at: { type: [string, 'null'] }
+    ApiKeyList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/ApiKey' } }
+    ApiKeyRef:
+      type: object
+      required: [object, id]
+      properties:
+        object: { const: api_key }
+        id: { type: string, format: uuid }
+    ApiKeyDeleted:
+      allOf:
+        - $ref: '#/components/schemas/ApiKeyRef'
+        - type: object
+          required: [deleted]
+          properties:
+            deleted: { type: boolean }
+    TemplateVariableInput:
+      type: object
+      additionalProperties: false
+      required: [key, type]
+      properties:
+        key: { type: string, pattern: '^[A-Za-z0-9_]{1,50}$' }
+        type: { type: string, enum: [string, number] }
+        fallback_value: { type: [string, number, 'null'] }
+    CreateTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, html]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 256 }
+        subject: { type: [string, 'null'] }
+        html: { type: string, minLength: 1 }
+        text: { type: [string, 'null'] }
+        alias: { type: [string, 'null'] }
+        from: { type: [string, 'null'] }
+        reply_to: { $ref: '#/components/schemas/AddressList' }
+        variables: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TemplateVariableInput' } }
+    UpdateTemplateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 256 }
+        subject: { type: [string, 'null'] }
+        html: { type: string, minLength: 1 }
+        text: { type: [string, 'null'] }
+        alias: { type: [string, 'null'] }
+        from: { type: [string, 'null'] }
+        reply_to: { $ref: '#/components/schemas/AddressList' }
+        variables: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TemplateVariableInput' } }
+    TemplateVariable:
+      type: object
+      required: [key, type, fallback_value, created_at, updated_at]
+      properties:
+        key: { type: string }
+        type: { type: string, enum: [string, number] }
+        fallback_value: { type: [string, number, 'null'] }
+        created_at: { type: string }
+        updated_at: { type: string }
+    TemplateSummary:
+      type: object
+      required: [id, name, status, alias, published_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [draft, published] }
+        alias: { type: [string, 'null'] }
+        published_at: { type: [string, 'null'] }
+        created_at: { type: string }
+        updated_at: { type: string }
+    Template:
+      allOf:
+        - $ref: '#/components/schemas/TemplateSummary'
+        - type: object
+          required: [object, subject, html, text, variables, from, reply_to, has_unpublished_versions, current_version_id]
+          properties:
+            object: { const: template }
+            subject: { type: [string, 'null'] }
+            html: { type: string }
+            text: { type: [string, 'null'] }
+            variables: { type: [array, 'null'], items: { $ref: '#/components/schemas/TemplateVariable' } }
+            from: { type: [string, 'null'] }
+            reply_to: { type: [array, 'null'], items: { type: string } }
+            has_unpublished_versions: { type: boolean }
+            current_version_id: { type: string }
+    TemplateList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/TemplateSummary' } }
+    TemplateRef:
+      type: object
+      required: [object, id]
+      properties:
+        object: { const: template }
+        id: { type: string, format: uuid }
+    TemplateDeleted:
+      allOf:
+        - $ref: '#/components/schemas/TemplateRef'
+        - type: object
+          required: [deleted]
+          properties:
+            deleted: { type: boolean }
+    WebhookEvent:
+      type: string
+      description: Event names in contract v1.0. Contact, topic, suppression and inbox events arrive with the Stage 3 work packages.
+      enum: [email.sent, email.scheduled, email.delivered, email.delivery_delayed, email.complained, email.bounced, email.opened, email.clicked, email.failed, email.suppressed, domain.created, domain.updated, domain.deleted]
+    CreateWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint, events]
+      properties:
+        endpoint: { type: string, format: uri, pattern: '^https://' }
+        events: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WebhookEvent' } }
+    UpdateWebhookRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        endpoint: { type: string, format: uri, pattern: '^https://' }
+        events: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WebhookEvent' } }
+        status: { type: string, enum: [enabled, disabled] }
+    WebhookCreated:
+      type: object
+      required: [object, id, signing_secret]
+      properties:
+        object: { const: webhook }
+        id: { type: string, format: uuid }
+        signing_secret: { type: string, pattern: '^whsec_[A-Za-z0-9+/=]+$' }
+    Webhook:
+      type: object
+      required: [id, endpoint, created_at, status, events]
+      properties:
+        id: { type: string, format: uuid }
+        endpoint: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        status: { type: string, enum: [enabled, disabled] }
+        events: { type: [array, 'null'], items: { $ref: '#/components/schemas/WebhookEvent' } }
+    WebhookDetail:
+      allOf:
+        - $ref: '#/components/schemas/Webhook'
+        - type: object
+          required: [object, signing_secret]
+          properties:
+            object: { const: webhook }
+            signing_secret: { type: string, pattern: '^whsec_' }
+    WebhookList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Webhook' } }
+    WebhookRef:
+      type: object
+      required: [object, id]
+      properties:
+        object: { const: webhook }
+        id: { type: string, format: uuid }
+    WebhookDeleted:
+      allOf:
+        - $ref: '#/components/schemas/WebhookRef'
+        - type: object
+          required: [deleted]
+          properties:
+            deleted: { type: boolean }
+    EmailEventData:
+      type: object
+      required: [created_at, email_id, message_id, from, to, subject]
+      properties:
+        broadcast_id: { type: string }
+        created_at: { type: string }
+        email_id: { type: string, format: uuid }
+        message_id: { type: string }
+        from: { type: string }
+        to: { type: array, items: { type: string } }
+        subject: { type: string }
+        template_id: { type: string }
+        tags: { type: object, additionalProperties: { type: string } }
+        bounce:
+          type: object
+          description: Only on `email.bounced`.
+          required: [message, type, subType]
+          properties:
+            message: { type: string }
+            type: { type: string, enum: [Permanent, Transient, Undetermined] }
+            subType: { type: string }
+        click:
+          type: object
+          description: Only on `email.clicked`.
+          required: [ipAddress, link, timestamp, userAgent]
+          properties:
+            ipAddress: { type: string }
+            link: { type: string }
+            timestamp: { type: string }
+            userAgent: { type: string }
+        failed:
+          type: object
+          description: Only on `email.failed`.
+          required: [reason]
+          properties:
+            reason: { type: string }
+        suppressed:
+          type: object
+          description: Only on `email.suppressed`.
+          required: [message, type]
+          properties:
+            message: { type: string }
+            type: { type: string }
+    EmailEventPayload:
+      type: object
+      required: [type, created_at, data]
+      properties:
+        type:
+          type: string
+          enum: [email.sent, email.scheduled, email.delivered, email.delivery_delayed, email.complained, email.bounced, email.opened, email.clicked, email.failed, email.suppressed]
+        created_at: { type: string, format: date-time }
+        data: { $ref: '#/components/schemas/EmailEventData' }
+      allOf:
+        - if: { properties: { type: { const: email.bounced } } }
+          then: { properties: { data: { required: [bounce] } } }
+        - if: { properties: { type: { const: email.clicked } } }
+          then: { properties: { data: { required: [click] } } }
+        - if: { properties: { type: { const: email.failed } } }
+          then: { properties: { data: { required: [failed] } } }
+        - if: { properties: { type: { const: email.suppressed } } }
+          then: { properties: { data: { required: [suppressed] } } }
+    DomainEventPayload:
+      type: object
+      required: [type, created_at, data]
+      properties:
+        type: { type: string, enum: [domain.created, domain.updated, domain.deleted] }
+        created_at: { type: string, format: date-time }
+        data:
+          type: object
+          required: [id, name, status, created_at, region, records]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/DomainStatus' }
+            created_at: { type: string }
+            region: { $ref: '#/components/schemas/DomainRegion' }
+            records: { type: array, items: { $ref: '#/components/schemas/DomainRecord' } }

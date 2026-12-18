@@ -1,0 +1,1590 @@
+openapi: 3.1.0
+info:
+  title: FlyttMail API
+  version: 1.0.0-draft
+  summary: The native FlyttMail REST API, served under /v1.
+  description: |
+    The native API of the FlyttMail email platform. It exposes the full message model of plan §3.4, including the
+    states that the Resend-compatible namespace (`/api/resend/v1`, see `resend-v1.yaml`) folds into Resend's
+    values.
+
+    **Status of this document.** Draft contract, WP 0.9. The prototype in `prototype/` serves an earlier `/v1`; the
+    differences are listed in `packages/api-contracts/README.md`. The NestJS API of WP 1.x/2.x implements this
+    contract, and the SDKs of WP 2.9 are generated from it.
+
+    **Conventions** (contract decisions CD-01 to CD-08 in the package README):
+
+    - Ids are UUIDs. Timestamps are ISO 8601 in UTC.
+    - Lists return `{ object: "list", data, has_more }` and page with `limit` plus `after` or `before` (an id).
+    - Errors return `{ error: { code, message, request_id, details? } }`. `code` values are stable; messages are
+      not.
+    - A send is acknowledged with `202 Accepted` and state `accepted` only after the message is persisted
+      (plan §3.4: "Persist before acknowledging accepted requests").
+    - Webhooks are signed with the Standard Webhooks scheme, the same as the Resend-compatible namespace.
+    - Within `/v1`, changes are additive only. New response fields may appear; clients must ignore unknown fields.
+    - Every response carries `X-Request-Id`. Every email carries the `X-Flyttmail-Id` header with its id.
+  license:
+    name: Proprietary. All rights reserved.
+    identifier: LicenseRef-Proprietary
+x-flyttmail-out-of-scope:
+  - resource: audiences, contacts, segments, imports
+    reason: Contract v1.1, with the contact model of Stage 3
+    work-package: '3.1'
+  - resource: broadcasts / campaigns
+    reason: Contract v1.1
+    work-package: '3.2'
+  - resource: automations (definitions and runs)
+    reason: Contract v1.1; only the event intake (`POST /events`) is in v1.0 because AC-3.04 depends on it
+    work-package: '3.3'
+  - resource: analytics, activity
+    reason: Contract v1.1, with the analytics pipeline
+    work-package: '3.4'
+  - resource: admin / support endpoints
+    reason: Separate internal admin contract; not part of the public API
+    work-package: '1.6'
+servers:
+  - url: https://api.flyttmail.example/v1
+    description: Placeholder host. The production host name depends on onboarding item B-07.
+security:
+  - bearerAuth: []
+tags:
+  - name: Emails
+  - name: Domains
+  - name: API keys
+  - name: Webhooks
+  - name: Templates
+  - name: Suppressions
+  - name: Events
+  - name: Account
+paths:
+  /emails:
+    post:
+      tags: [Emails]
+      operationId: sendEmail
+      summary: Send an email
+      description: |
+        Validates the request, writes the message, its recipients and an outbox row in one transaction, and returns
+        `202` with state `accepted` after the commit (architecture spec §4, send path).
+
+        **Idempotency.** With `Idempotency-Key`, the first request's response is stored for 24 hours. A repeat with
+        the same key and the same body returns that response with `200` and `Idempotency-Replayed: true`; nothing
+        is sent again. The same key with a different body returns `409` `idempotency_conflict`. The guarantee
+        holds under concurrency: two simultaneous requests with one key create one message (AC-2.02).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendEmailRequest' }
+            example:
+              from: Acme <onboarding@acme.example>
+              to: [delivered@acme.example]
+              subject: Hello world
+              html: <p>It works</p>
+              stream: transactional
+              tags: [{ name: category, value: confirm_email }]
+      responses:
+        '202':
+          description: Persisted and accepted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailAccepted' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, status: accepted, scheduled_at: null }
+        '200':
+          description: Idempotent replay of an earlier request with the same key and body.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailAccepted' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, status: accepted, scheduled_at: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      tags: [Emails]
+      operationId: listEmails
+      summary: List emails, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/MessageStatus' }
+        - name: stream
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/Stream' }
+      responses:
+        '200':
+          description: A page of emails.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - object: email
+                    id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                    from: Acme <onboarding@acme.example>
+                    to: [delivered@acme.example]
+                    cc: []
+                    bcc: []
+                    reply_to: []
+                    subject: Hello world
+                    status: delivered
+                    stream: transactional
+                    tags: [{ name: category, value: confirm_email }]
+                    domain_id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                    template_id: null
+                    message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+                    scheduled_at: null
+                    accepted_at: '2026-12-18T10:15:02.123Z'
+                    sent_at: '2026-12-18T10:15:03.010Z'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /emails/batch:
+    post:
+      tags: [Emails]
+      operationId: sendBatch
+      summary: Send 1 to 100 emails in one request
+      description: |
+        All-or-nothing: every email is validated first, and if one is invalid nothing is persisted and the error's
+        `details` name the failing index. Quota is reserved for the whole batch in the same transaction.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items: { $ref: '#/components/schemas/SendEmailRequest' }
+            example:
+              - { from: Acme <onboarding@acme.example>, to: [foo@acme.example], subject: Hello, html: <p>One</p> }
+              - { from: Acme <onboarding@acme.example>, to: [bar@acme.example], subject: Hello, text: Two }
+      responses:
+        '202':
+          description: All emails persisted and accepted, in request order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchAccepted' }
+              example:
+                object: list
+                data:
+                  - { object: email, id: ae2014de-c168-4c61-8267-70d2662a1ce1, status: accepted, scheduled_at: null }
+                  - { object: email, id: faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb, status: accepted, scheduled_at: null }
+        '200':
+          description: Idempotent replay.
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/Idempotency-Replayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchAccepted' }
+              example:
+                object: list
+                data:
+                  - { object: email, id: ae2014de-c168-4c61-8267-70d2662a1ce1, status: accepted, scheduled_at: null }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /emails/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Emails]
+      operationId: getEmail
+      summary: Retrieve an email with per-recipient state
+      responses:
+        '200':
+          description: The email. Bodies are `null` after the retention period purges them.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailDetail' }
+              example:
+                object: email
+                id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                from: Acme <onboarding@acme.example>
+                to: [delivered@acme.example]
+                cc: []
+                bcc: []
+                reply_to: []
+                subject: Hello world
+                status: delivered
+                stream: transactional
+                tags: [{ name: category, value: confirm_email }]
+                domain_id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                template_id: null
+                message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+                scheduled_at: null
+                accepted_at: '2026-12-18T10:15:02.123Z'
+                sent_at: '2026-12-18T10:15:03.010Z'
+                html: <p>It works</p>
+                text: null
+                content_purged_at: null
+                recipients:
+                  - { email: delivered@acme.example, kind: to, status: delivered, last_event_at: '2026-12-18T10:15:04.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Emails]
+      operationId: rescheduleEmail
+      summary: Reschedule a scheduled email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scheduled_at]
+              properties:
+                scheduled_at: { type: string, format: date-time }
+            example: { scheduled_at: '2026-12-19T09:00:00Z' }
+      responses:
+        '200':
+          description: Rescheduled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailAccepted' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, status: scheduled, scheduled_at: '2026-12-19T09:00:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /emails/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Emails]
+      operationId: cancelEmail
+      summary: Cancel an email that has not been claimed by a worker
+      description: Allowed in states `accepted`, `queued` and `scheduled`. Otherwise `409` `invalid_state`.
+      responses:
+        '200':
+          description: Canceled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailAccepted' }
+              example: { object: email, id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, status: canceled, scheduled_at: null }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /emails/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Emails]
+      operationId: listEmailEvents
+      summary: The event timeline of one email, oldest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailEventList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: event, id: 0f8e3c66-2a7e-4f0e-9b0a-5d1d7a3c2b11, type: email.accepted, recipient: null, created_at: '2026-12-18T10:15:02.123Z', data: {} }
+                  - { object: event, id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, type: email.delivered, recipient: delivered@acme.example, created_at: '2026-12-18T10:15:04.000Z', data: { smtp_response: 250 2.0.0 OK } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /domains:
+    post:
+      tags: [Domains]
+      operationId: createDomain
+      summary: Add a sending domain
+      description: Generates a DKIM key pair (the private key goes to the secret store; only a reference is kept) and returns the DNS records to publish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 3, maxLength: 253 }
+                return_path_subdomain: { type: string, pattern: '^[a-z0-9-]{1,63}$', default: bounces }
+            example: { name: acme.example }
+      responses:
+        '201':
+          description: Created; records are pending.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+              example:
+                object: domain
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: pending
+                open_tracking: false
+                click_tracking: false
+                created_at: '2026-12-18T10:15:02.123Z'
+                verified_at: null
+                last_checked_at: null
+                records:
+                  - { purpose: dkim, type: TXT, name: fm1._domainkey.acme.example, value: 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA', required: true, status: pending }
+                  - { purpose: spf, type: TXT, name: bounces.acme.example, value: 'v=spf1 include:amazonses.com ~all', required: true, status: pending }
+                  - { purpose: return_path, type: MX, name: bounces.acme.example, value: feedback-smtp.eu-west-1.amazonses.com, priority: 10, required: true, status: pending }
+                  - { purpose: dmarc, type: TXT, name: _dmarc.acme.example, value: 'v=DMARC1; p=none;', required: false, status: pending }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    get:
+      tags: [Domains]
+      operationId: listDomains
+      summary: List domains
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of domains.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - object: domain
+                    id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                    name: acme.example
+                    status: verified
+                    open_tracking: false
+                    click_tracking: false
+                    created_at: '2026-12-18T10:15:02.123Z'
+                    verified_at: '2026-12-18T10:30:00.000Z'
+                    last_checked_at: '2026-12-18T10:30:00.000Z'
+                    records: []
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /domains/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Domains]
+      operationId: getDomain
+      summary: Retrieve a domain and its DNS records
+      responses:
+        '200':
+          description: The domain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+              example:
+                object: domain
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: verified
+                open_tracking: false
+                click_tracking: true
+                created_at: '2026-12-18T10:15:02.123Z'
+                verified_at: '2026-12-18T10:30:00.000Z'
+                last_checked_at: '2026-12-18T10:30:00.000Z'
+                records:
+                  - { purpose: dkim, type: TXT, name: fm1._domainkey.acme.example, value: 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA', required: true, status: verified }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Domains]
+      operationId: updateDomain
+      summary: Change tracking settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                open_tracking: { type: boolean }
+                click_tracking: { type: boolean }
+            example: { click_tracking: true }
+      responses:
+        '200':
+          description: The updated domain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+              example:
+                object: domain
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: verified
+                open_tracking: false
+                click_tracking: true
+                created_at: '2026-12-18T10:15:02.123Z'
+                verified_at: '2026-12-18T10:30:00.000Z'
+                last_checked_at: '2026-12-18T10:30:00.000Z'
+                records: []
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Domains]
+      operationId: deleteDomain
+      summary: Delete a domain
+      description: Records a `domain.deleted` security event. Messages already sent keep their history.
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deleted' }
+              example: { object: domain, id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0, deleted: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /domains/{id}/verify:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Domains]
+      operationId: verifyDomain
+      summary: Check the DNS records now
+      description: |
+        Runs the DNS check synchronously (bounded by a timeout) and returns the domain with per-record status. If a
+        verified domain's records were removed or changed, the domain loses `verified`, sending from it stops, and a
+        `domain.dns_changed` security event is recorded (plan §5.3).
+      responses:
+        '200':
+          description: The domain after the check.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+              example:
+                object: domain
+                id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                name: acme.example
+                status: verified
+                open_tracking: false
+                click_tracking: false
+                created_at: '2026-12-18T10:15:02.123Z'
+                verified_at: '2026-12-18T10:30:00.000Z'
+                last_checked_at: '2026-12-18T10:30:00.000Z'
+                records: []
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api-keys:
+    post:
+      tags: [API keys]
+      operationId: createApiKey
+      summary: Create an API key
+      description: |
+        `permission: full` grants every scope; `sending` grants only `emails:send`. `domain_id` restricts a key to
+        one sending domain. The token is returned once; only its SHA-256 hash is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                permission: { type: string, enum: [full, sending], default: full }
+                domain_id: { type: string, format: uuid }
+                expires_at: { type: string, format: date-time }
+            example: { name: Production, permission: sending, domain_id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0 }
+      responses:
+        '201':
+          description: Created. `token` is shown only in this response.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiKey'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string, pattern: '^fm_(live|test)_' }
+              example:
+                object: api_key
+                id: dacf4072-4119-4d88-932f-6202748ac7c8
+                name: Production
+                prefix: fm_live_ab12
+                permission: sending
+                domain_id: 4dd369bc-aa82-4ff3-97de-514ae3000ee0
+                status: active
+                expires_at: null
+                created_at: '2026-12-18T10:15:02.123Z'
+                last_used_at: null
+                token: fm_live_ab12_EXAMPLEONLYNOTAREALKEY000
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    get:
+      tags: [API keys]
+      operationId: listApiKeys
+      summary: List active and suspended API keys
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of keys. Tokens are never returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: api_key, id: dacf4072-4119-4d88-932f-6202748ac7c8, name: Production, prefix: fm_live_ab12, permission: sending, domain_id: null, status: active, expires_at: null, created_at: '2026-12-18T10:15:02.123Z', last_used_at: '2026-12-18T11:00:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api-keys/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [API keys]
+      operationId: revokeApiKey
+      summary: Revoke an API key
+      description: Immediate. A key cannot revoke itself (`409` `invalid_state`). Records an `api_key.revoked` security event.
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deleted' }
+              example: { object: api_key, id: dacf4072-4119-4d88-932f-6202748ac7c8, deleted: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /webhooks:
+    post:
+      tags: [Webhooks]
+      operationId: createWebhook
+      summary: Create a webhook endpoint
+      description: The signing secret is returned only here and on rotation. It is stored in the secret store, never in the database (onboarding item `S-09`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, events]
+              properties:
+                url: { type: string, format: uri, pattern: '^https://' }
+                events: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/EventType' } }
+            example: { url: 'https://hooks.acme.example/flyttmail', events: [email.delivered, email.bounced] }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [signing_secret]
+                    properties:
+                      signing_secret: { type: string, pattern: '^whsec_[A-Za-z0-9+/=]+$' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, url: 'https://hooks.acme.example/flyttmail', events: [email.delivered, email.bounced], enabled: true, created_at: '2026-12-18T10:15:02.123Z', signing_secret: whsec_RXhhbXBsZU9ubHlOb3RBUmVhbFNlY3JldDAw }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    get:
+      tags: [Webhooks]
+      operationId: listWebhooks
+      summary: List webhook endpoints
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of endpoints.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, url: 'https://hooks.acme.example/flyttmail', events: [email.delivered], enabled: true, created_at: '2026-12-18T10:15:02.123Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /webhooks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Webhooks]
+      operationId: getWebhook
+      summary: Retrieve a webhook endpoint
+      responses:
+        '200':
+          description: The endpoint (without its secret).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, url: 'https://hooks.acme.example/flyttmail', events: [email.delivered], enabled: true, created_at: '2026-12-18T10:15:02.123Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Webhooks]
+      operationId: updateWebhook
+      summary: Update a webhook endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                url: { type: string, format: uri, pattern: '^https://' }
+                events: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/EventType' } }
+                enabled: { type: boolean }
+            example: { enabled: false }
+      responses:
+        '200':
+          description: The updated endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, url: 'https://hooks.acme.example/flyttmail', events: [email.delivered], enabled: false, created_at: '2026-12-18T10:15:02.123Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Webhooks]
+      operationId: deleteWebhook
+      summary: Delete a webhook endpoint
+      responses:
+        '200':
+          description: Deleted. Pending deliveries to it are dropped.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deleted' }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, deleted: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/rotate-secret:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookSecret
+      summary: Rotate the signing secret
+      description: Deliveries are signed with both secrets during a 24-hour overlap (**proposed** length; WP 2.4).
+      responses:
+        '200':
+          description: The new secret.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, id, signing_secret, previous_secret_expires_at]
+                properties:
+                  object: { const: webhook }
+                  id: { type: string, format: uuid }
+                  signing_secret: { type: string, pattern: '^whsec_[A-Za-z0-9+/=]+$' }
+                  previous_secret_expires_at: { type: string, format: date-time }
+              example: { object: webhook, id: 4e3ac2b4-0b6c-4f7e-9c51-1d6f6f7d2a11, signing_secret: whsec_TmV3RXhhbXBsZU9ubHlOb3RBUmVhbFNlY3I=, previous_secret_expires_at: '2026-12-19T10:15:02.123Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Delivery attempts to one endpoint, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of deliveries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: webhook_delivery, id: 6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d, event_id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f, event_type: email.delivered, status: succeeded, attempts: 1, last_status_code: 200, last_error: null, next_attempt_at: null, created_at: '2026-12-18T10:15:04.100Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /templates:
+    post:
+      tags: [Templates]
+      operationId: createTemplate
+      summary: Create a template (version 1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateInput' }
+            example: { name: welcome, subject: 'Welcome, {{name}}', html: '<p>Hi {{name}}</p>', variables: [{ key: name, type: string, fallback_value: there }] }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+              example:
+                object: template
+                id: 34a080c9-b17d-4187-ad80-5af20266e535
+                name: welcome
+                subject: 'Welcome, {{name}}'
+                html: '<p>Hi {{name}}</p>'
+                text: null
+                variables: [{ key: name, type: string, fallback_value: there }]
+                version: 1
+                created_at: '2026-12-18T10:15:02.123Z'
+                updated_at: '2026-12-18T10:15:02.123Z'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    get:
+      tags: [Templates]
+      operationId: listTemplates
+      summary: List templates
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of templates.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, name: welcome, subject: 'Welcome, {{name}}', html: '<p>Hi {{name}}</p>', text: null, variables: [], version: 2, created_at: '2026-12-18T10:15:02.123Z', updated_at: '2026-12-18T10:20:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Templates]
+      operationId: getTemplate
+      summary: Retrieve the latest version of a template
+      responses:
+        '200':
+          description: The template.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, name: welcome, subject: 'Welcome, {{name}}', html: '<p>Hi {{name}}</p>', text: null, variables: [], version: 2, created_at: '2026-12-18T10:15:02.123Z', updated_at: '2026-12-18T10:20:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Templates]
+      operationId: updateTemplate
+      summary: Update a template (adds a version; earlier versions stay readable)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 256 }
+                subject: { type: [string, 'null'], maxLength: 998 }
+                html: { type: string, minLength: 1 }
+                text: { type: [string, 'null'] }
+                variables: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/TemplateVariable' } }
+            example: { subject: 'Welcome aboard, {{name}}' }
+      responses:
+        '200':
+          description: The new version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, name: welcome, subject: 'Welcome aboard, {{name}}', html: '<p>Hi {{name}}</p>', text: null, variables: [], version: 3, created_at: '2026-12-18T10:15:02.123Z', updated_at: '2026-12-18T10:25:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Templates]
+      operationId: deleteTemplate
+      summary: Delete a template
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deleted' }
+              example: { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, deleted: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /templates/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Templates]
+      operationId: listTemplateVersions
+      summary: List the versions of a template, newest first
+      responses:
+        '200':
+          description: All versions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: template, id: 34a080c9-b17d-4187-ad80-5af20266e535, name: welcome, subject: 'Welcome, {{name}}', html: '<p>Hi {{name}}</p>', text: null, variables: [], version: 1, created_at: '2026-12-18T10:15:02.123Z', updated_at: '2026-12-18T10:15:02.123Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /templates/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Templates]
+      operationId: previewTemplate
+      summary: Render a template with sample variables, without sending
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version: { type: integer, minimum: 1 }
+                variables: { type: object, additionalProperties: { type: [string, number, boolean, 'null'] } }
+            example: { variables: { name: Ada } }
+      responses:
+        '200':
+          description: The rendered content.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subject, html, text]
+                properties:
+                  subject: { type: [string, 'null'] }
+                  html: { type: string }
+                  text: { type: [string, 'null'] }
+              example: { subject: 'Welcome, Ada', html: <p>Hi Ada</p>, text: null }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /suppressions:
+    get:
+      tags: [Suppressions]
+      operationId: listSuppressions
+      summary: List suppressed addresses
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/After'
+        - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: A page of suppressions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuppressionList' }
+              example:
+                object: list
+                has_more: false
+                data:
+                  - { object: suppression, email: bounced@acme.example, reason: hard_bounce, source_message_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794, created_at: '2026-12-18T10:15:05.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Suppressions]
+      operationId: addSuppression
+      summary: Suppress an address manually
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+            example: { email: do-not-mail@acme.example }
+      responses:
+        '201':
+          description: Suppressed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Suppression' }
+              example: { object: suppression, email: do-not-mail@acme.example, reason: manual, source_message_id: null, created_at: '2026-12-18T10:15:05.000Z' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /suppressions/{email}:
+    parameters:
+      - name: email
+        in: path
+        required: true
+        schema: { type: string, format: email }
+    delete:
+      tags: [Suppressions]
+      operationId: removeSuppression
+      summary: Remove an address from the suppression list
+      description: Complaint suppressions can only be removed by support (`403` `forbidden`), to protect sender reputation.
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, email, deleted]
+                properties:
+                  object: { const: suppression }
+                  email: { type: string }
+                  deleted: { type: boolean }
+              example: { object: suppression, email: do-not-mail@acme.example, deleted: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /events:
+    post:
+      tags: [Events]
+      operationId: ingestEvent
+      summary: Record a product event that can trigger automations
+      description: Accepted asynchronously. AC-3.04 measures automation timing from this call.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, pattern: '^[a-z0-9_.:-]{1,100}$' }
+                contact_email: { type: string, format: email }
+                contact_id: { type: string, format: uuid }
+                data: { type: object }
+                occurred_at: { type: string, format: date-time }
+              oneOf:
+                - required: [contact_email]
+                - required: [contact_id]
+            example: { name: user.signed_up, contact_email: new.user@acme.example, data: { plan: developer } }
+      responses:
+        '202':
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, id]
+                properties:
+                  object: { const: event }
+                  id: { type: string, format: uuid }
+              example: { object: event, id: 7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /account:
+    get:
+      tags: [Account]
+      operationId: getAccount
+      summary: The organization, its plan limits and current usage
+      responses:
+        '200':
+          description: The organization of the calling key.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+              example:
+                object: account
+                id: 0c3b9e2a-1f4d-4e5a-9b6c-7d8e9f0a1b2c
+                name: Acme
+                plan: developer
+                status: active
+                limits: { emails_per_month: 50000, emails_per_day: 5000, requests_per_second: 10, domains: 10 }
+                usage: { emails_this_month: 1234, emails_today: 56 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+webhooks:
+  event:
+    post:
+      operationId: eventDelivery
+      summary: An event delivered to a webhook endpoint
+      description: |
+        **Signature scheme: Standard Webhooks** (https://www.standardwebhooks.com). Headers:
+
+        - `webhook-id`: the event id (`id` in the body); the same on every retry, so receivers can de-duplicate.
+        - `webhook-timestamp`: Unix seconds when this attempt was signed.
+        - `webhook-signature`: `v1,<base64 HMAC-SHA256>` over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed
+          with the base64-decoded part of the signing secret after `whsec_`. During secret rotation, two
+          space-separated entries; a match on either is valid.
+
+        Receivers should reject timestamps more than 5 minutes from their clock. Delivery is at least once; a `2xx`
+        within 10 seconds counts as delivered; anything else is retried with exponential backoff and jitter, then
+        marked `failed` (WP 2.4). Redirects are not followed.
+      parameters:
+        - { name: webhook-id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: webhook-timestamp, in: header, required: true, schema: { type: string, pattern: '^[0-9]{10}$' } }
+        - { name: webhook-signature, in: header, required: true, schema: { type: string, pattern: '^v1,[A-Za-z0-9+/=]+( v1,[A-Za-z0-9+/=]+)*$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEventPayload' }
+            example:
+              object: event
+              id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+              type: email.bounced
+              created_at: '2026-12-18T10:15:05.000Z'
+              data:
+                email_id: 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794
+                message_id: <49a3999c-0ce1-4ea6-ab68-afcd6dc2e794@acme.example>
+                recipient: bounced@acme.example
+                from: Acme <onboarding@acme.example>
+                subject: Hello world
+                stream: transactional
+                tags: [{ name: category, value: confirm_email }]
+                bounce: { type: permanent, smtp_code: 550, diagnostic: 5.1.1 user unknown }
+      responses:
+        '200': { description: Received. Any 2xx counts as delivered. }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'An API key (`fm_live_…` or `fm_test_…`) sent as `Authorization: Bearer <key>`.'
+  headers:
+    X-Request-Id:
+      description: Unique id of this request; quote it to support.
+      schema: { type: string }
+    Idempotency-Replayed:
+      description: '`true` when the response is a stored replay.'
+      schema: { type: string, enum: ['true'] }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 1–256 printable ASCII characters, unique per logical request; kept 24 hours.
+      schema: { type: string, minLength: 1, maxLength: 256, pattern: '^[\x21-\x7E]+$' }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    After:
+      name: after
+      in: query
+      required: false
+      description: Id of the last item of the previous page. Not combinable with `before`.
+      schema: { type: string, format: uuid }
+    Before:
+      name: before
+      in: query
+      required: false
+      description: Id of the first item of the next page. Not combinable with `after`.
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Malformed request (unparseable JSON, bad header).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: bad_request, message: Body is not valid JSON, request_id: req_01HZY3K8Q6W2 } }
+    Unauthenticated:
+      description: No key, or an unknown, revoked or expired key.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: unauthenticated, message: Missing or invalid API key, request_id: req_01HZY3K8Q6W2 } }
+    Forbidden:
+      description: The key may not do this (scope, domain restriction, plan feature), or the organization or key is suspended. `details` carry the enforcement reason code where one applies (plan §5.5).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: forbidden, message: This key may only send from acme.example, request_id: req_01HZY3K8Q6W2 } }
+    NotFound:
+      description: No such resource in this organization. Resources of other organizations also return 404, never 403.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: not_found, message: Email not found, request_id: req_01HZY3K8Q6W2 } }
+    Conflict:
+      description: Idempotency key reused with a different body (`idempotency_conflict`), the resource is in the wrong state (`invalid_state`), or it already exists (`already_exists`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: idempotency_conflict, message: Idempotency-Key was used with a different request body, request_id: req_01HZY3K8Q6W2 } }
+    ValidationFailed:
+      description: The body or query is invalid. `details` lists each problem.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: validation_failed, message: The request is invalid, request_id: req_01HZY3K8Q6W2, details: [{ field: to, message: must contain at least one address }] } }
+    RateLimited:
+      description: Rate limit or quota exceeded. `Retry-After` gives the wait in seconds.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: rate_limited, message: Too many requests, request_id: req_01HZY3K8Q6W2 } }
+    InternalError:
+      description: Unexpected error. For a send, nothing was persisted, so retrying with the same Idempotency-Key is safe.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: internal_error, message: Something went wrong, request_id: req_01HZY3K8Q6W2 } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          additionalProperties: false
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            request_id: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                required: [message]
+                properties:
+                  field: { type: string }
+                  index: { type: integer, minimum: 0, description: Item index in a batch. }
+                  reason_code: { type: string, description: Enforcement reason code (plan §5.5). }
+                  message: { type: string }
+    ErrorCode:
+      type: string
+      description: Stable machine-readable codes. New codes may be added within v1.
+      enum: [bad_request, unauthenticated, forbidden, not_found, idempotency_conflict, invalid_state, already_exists, validation_failed, rate_limited, quota_exceeded, payload_too_large, internal_error, service_unavailable]
+    MessageStatus:
+      type: string
+      description: The message states of plan §3.4. A state never claims more than the evidence shows; `sent` is a relay's acceptance, `delivered` the recipient server's.
+      enum: [accepted, queued, scheduled, sending, deferred, delivery_uncertain, sent, delivered, bounced, complained, failed, suppressed, canceled]
+    RecipientStatus:
+      type: string
+      enum: [pending, sent, delivered, deferred, bounced, complained, suppressed, failed]
+    Stream:
+      type: string
+      description: Transactional and marketing mail use separate queues, IPs and reputation (plan §2.2).
+      enum: [transactional, marketing]
+    Address:
+      type: string
+      description: '`email@example.com` or `Name <email@example.com>`.'
+      minLength: 3
+      maxLength: 998
+    Tag:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}$' }
+        value: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}$' }
+    Attachment:
+      type: object
+      additionalProperties: false
+      required: [filename, content]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        content: { type: string, contentEncoding: base64 }
+        content_type: { type: string }
+        content_id: { type: string, description: For inline images referenced as `cid:`. }
+    SendEmailRequest:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        from: { $ref: '#/components/schemas/Address' }
+        to:
+          oneOf:
+            - { $ref: '#/components/schemas/Address' }
+            - { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/Address' } }
+        cc: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Address' } }
+        bcc: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Address' } }
+        reply_to:
+          oneOf:
+            - { $ref: '#/components/schemas/Address' }
+            - { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Address' } }
+        subject: { type: string, minLength: 1, maxLength: 998 }
+        html: { type: string }
+        text: { type: string }
+        template_id: { type: string, format: uuid }
+        template_version: { type: integer, minimum: 1, description: Defaults to the latest version. }
+        variables: { type: object, additionalProperties: { type: [string, number, boolean, 'null'] } }
+        headers:
+          type: object
+          description: Custom headers. Headers FlyttMail sets itself (From, To, Cc, Bcc, Subject, Date, Message-ID, DKIM-Signature, Return-Path, Content-Type, MIME-Version) are rejected.
+          additionalProperties: { type: string }
+        tags: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Tag' } }
+        attachments: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Attachment' } }
+        scheduled_at: { type: string, format: date-time, description: At most 30 days ahead. }
+        stream: { $ref: '#/components/schemas/Stream' }
+      oneOf:
+        - required: [from, subject]
+          anyOf:
+            - required: [html]
+            - required: [text]
+          not: { required: [template_id] }
+        - required: [template_id]
+          not:
+            anyOf:
+              - required: [html]
+              - required: [text]
+    EmailAccepted:
+      type: object
+      required: [object, id, status, scheduled_at]
+      properties:
+        object: { const: email }
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/MessageStatus' }
+        scheduled_at: { type: [string, 'null'], format: date-time }
+    BatchAccepted:
+      type: object
+      required: [object, data]
+      properties:
+        object: { const: list }
+        data: { type: array, items: { $ref: '#/components/schemas/EmailAccepted' } }
+    Email:
+      type: object
+      required: [object, id, from, to, cc, bcc, reply_to, subject, status, stream, tags, domain_id, template_id, message_id, scheduled_at, accepted_at, sent_at]
+      properties:
+        object: { const: email }
+        id: { type: string, format: uuid }
+        from: { type: string }
+        to: { type: array, items: { type: string } }
+        cc: { type: array, items: { type: string } }
+        bcc: { type: array, items: { type: string } }
+        reply_to: { type: array, items: { type: string } }
+        subject: { type: string }
+        status: { $ref: '#/components/schemas/MessageStatus' }
+        stream: { $ref: '#/components/schemas/Stream' }
+        tags: { type: array, items: { $ref: '#/components/schemas/Tag' } }
+        domain_id: { type: string, format: uuid }
+        template_id: { type: [string, 'null'], format: uuid }
+        message_id: { type: string, description: The RFC 5322 Message-ID. }
+        scheduled_at: { type: [string, 'null'], format: date-time }
+        accepted_at: { type: string, format: date-time }
+        sent_at: { type: [string, 'null'], format: date-time }
+    EmailDetail:
+      allOf:
+        - $ref: '#/components/schemas/Email'
+        - type: object
+          required: [html, text, content_purged_at, recipients]
+          properties:
+            html: { type: [string, 'null'] }
+            text: { type: [string, 'null'] }
+            content_purged_at: { type: [string, 'null'], format: date-time }
+            recipients:
+              type: array
+              items:
+                type: object
+                required: [email, kind, status, last_event_at]
+                properties:
+                  email: { type: string }
+                  kind: { type: string, enum: [to, cc, bcc] }
+                  status: { $ref: '#/components/schemas/RecipientStatus' }
+                  last_event_at: { type: [string, 'null'], format: date-time }
+    EmailList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Email' } }
+    EmailEvent:
+      type: object
+      required: [object, id, type, recipient, created_at, data]
+      properties:
+        object: { const: event }
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/EmailEventType' }
+        recipient: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        data: { type: object }
+    EmailEventList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/EmailEvent' } }
+    EmailEventType:
+      type: string
+      enum: [email.accepted, email.scheduled, email.queued, email.sent, email.delivered, email.delivery_delayed, email.delivery_uncertain, email.bounced, email.complained, email.failed, email.suppressed, email.canceled, email.opened, email.clicked]
+    EventType:
+      type: string
+      description: Event types a webhook endpoint can subscribe to. `*` subscribes to all.
+      enum: ['*', email.scheduled, email.sent, email.delivered, email.delivery_delayed, email.delivery_uncertain, email.bounced, email.complained, email.failed, email.suppressed, email.canceled, email.opened, email.clicked, contact.unsubscribed, domain.verified, domain.failed, domain.dns_changed]
+    DnsRecord:
+      type: object
+      required: [purpose, type, name, value, required, status]
+      properties:
+        purpose: { type: string, enum: [dkim, spf, return_path, dmarc, mx_inbound, tracking] }
+        type: { type: string, enum: [TXT, CNAME, MX] }
+        name: { type: string }
+        value: { type: string }
+        priority: { type: integer, minimum: 0 }
+        required: { type: boolean }
+        status: { type: string, enum: [pending, verified, failed] }
+    Domain:
+      type: object
+      required: [object, id, name, status, open_tracking, click_tracking, records, created_at, verified_at, last_checked_at]
+      properties:
+        object: { const: domain }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [pending, verified, failed, temporary_failure] }
+        open_tracking: { type: boolean }
+        click_tracking: { type: boolean }
+        records: { type: array, items: { $ref: '#/components/schemas/DnsRecord' } }
+        created_at: { type: string, format: date-time }
+        verified_at: { type: [string, 'null'], format: date-time }
+        last_checked_at: { type: [string, 'null'], format: date-time }
+    DomainList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Domain' } }
+    ApiKey:
+      type: object
+      required: [object, id, name, prefix, permission, domain_id, status, expires_at, created_at, last_used_at]
+      properties:
+        object: { const: api_key }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, description: 'First characters of the token, for recognition, e.g. `fm_live_ab12`.' }
+        permission: { type: string, enum: [full, sending] }
+        domain_id: { type: [string, 'null'], format: uuid }
+        status: { type: string, enum: [active, suspended] }
+        expires_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, 'null'], format: date-time }
+    ApiKeyList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/ApiKey' } }
+    Webhook:
+      type: object
+      required: [object, id, url, events, enabled, created_at]
+      properties:
+        object: { const: webhook }
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        events: { type: array, items: { $ref: '#/components/schemas/EventType' } }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    WebhookList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Webhook' } }
+    WebhookDelivery:
+      type: object
+      required: [object, id, event_id, event_type, status, attempts, last_status_code, last_error, next_attempt_at, created_at]
+      properties:
+        object: { const: webhook_delivery }
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        status: { type: string, enum: [pending, succeeded, retrying, failed] }
+        attempts: { type: integer, minimum: 0 }
+        last_status_code: { type: [integer, 'null'] }
+        last_error: { type: [string, 'null'] }
+        next_attempt_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    WebhookDeliveryList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
+    WebhookEventPayload:
+      type: object
+      required: [object, id, type, created_at, data]
+      properties:
+        object: { const: event }
+        id: { type: string, format: uuid }
+        type: { type: string, not: { const: '*' }, allOf: [{ $ref: '#/components/schemas/EventType' }] }
+        created_at: { type: string, format: date-time }
+        data:
+          type: object
+          description: For `email.*` events, the email fields below plus a type-specific object (`bounce`, `click`, `complaint`, `failure`, `delay`). For `domain.*` events, the domain. For `contact.unsubscribed`, the contact.
+          properties:
+            email_id: { type: string, format: uuid }
+            message_id: { type: string }
+            recipient: { type: string }
+            from: { type: string }
+            subject: { type: string }
+            stream: { $ref: '#/components/schemas/Stream' }
+            tags: { type: array, items: { $ref: '#/components/schemas/Tag' } }
+            bounce:
+              type: object
+              required: [type]
+              properties:
+                type: { type: string, enum: [permanent, transient, undetermined] }
+                smtp_code: { type: integer }
+                diagnostic: { type: string }
+      allOf:
+        - if: { properties: { type: { pattern: '^email\.' } } }
+          then: { properties: { data: { required: [email_id, message_id, recipient] } } }
+        - if: { properties: { type: { const: email.bounced } } }
+          then: { properties: { data: { required: [bounce] } } }
+    TemplateVariable:
+      type: object
+      additionalProperties: false
+      required: [key, type]
+      properties:
+        key: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,49}$' }
+        type: { type: string, enum: [string, number, boolean] }
+        fallback_value: { type: [string, number, boolean, 'null'] }
+    TemplateInput:
+      type: object
+      additionalProperties: false
+      required: [name, html]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 256 }
+        subject: { type: [string, 'null'], maxLength: 998 }
+        html: { type: string, minLength: 1 }
+        text: { type: [string, 'null'] }
+        variables: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/TemplateVariable' } }
+    Template:
+      type: object
+      required: [object, id, name, subject, html, text, variables, version, created_at, updated_at]
+      properties:
+        object: { const: template }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        subject: { type: [string, 'null'] }
+        html: { type: string }
+        text: { type: [string, 'null'] }
+        variables: { type: array, items: { $ref: '#/components/schemas/TemplateVariable' } }
+        version: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TemplateList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Template' } }
+    Suppression:
+      type: object
+      required: [object, email, reason, source_message_id, created_at]
+      properties:
+        object: { const: suppression }
+        email: { type: string }
+        reason: { type: string, enum: [hard_bounce, complaint, unsubscribe, manual] }
+        source_message_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+    SuppressionList:
+      type: object
+      required: [object, has_more, data]
+      properties:
+        object: { const: list }
+        has_more: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Suppression' } }
+    Deleted:
+      type: object
+      required: [object, id, deleted]
+      properties:
+        object: { type: string, enum: [domain, api_key, webhook, template] }
+        id: { type: string, format: uuid }
+        deleted: { const: true }
+    Account:
+      type: object
+      required: [object, id, name, plan, status, limits, usage]
+      properties:
+        object: { const: account }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        plan: { type: string, enum: [free, developer, business, scale, enterprise] }
+        status: { type: string, enum: [active, suspended, closed] }
+        limits:
+          type: object
+          required: [emails_per_month, emails_per_day, requests_per_second, domains]
+          properties:
+            emails_per_month: { type: [integer, 'null'] }
+            emails_per_day: { type: [integer, 'null'] }
+            requests_per_second: { type: integer }
+            domains: { type: [integer, 'null'] }
+        usage:
+          type: object
+          required: [emails_this_month, emails_today]
+          properties:
+            emails_this_month: { type: integer, minimum: 0 }
+            emails_today: { type: integer, minimum: 0 }

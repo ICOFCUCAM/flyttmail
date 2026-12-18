@@ -1,0 +1,22 @@
+{
+  "name": "@flyttmail/api-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAPI contracts for the FlyttMail /v1 API and the Resend-compatible /api/resend/v1 namespace (WP 0.9).",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "validate": "node --disable-warning=ExperimentalWarning --test tests/spec.test.ts"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
+    "@types/node": "^22.20.8",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "resend": "^6.48.0",
+    "standardwebhooks": "^1.1.1",
+    "typescript": "^7.1.2"
+  }
+}

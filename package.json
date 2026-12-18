@@ -10,7 +10,8 @@
   "workspaces": [
     "prototype",
     "database",
-    "tests"
+    "tests",
+    "packages/api-contracts"
   ],
   "scripts": {
     "test": "turbo run test",

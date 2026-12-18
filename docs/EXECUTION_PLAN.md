@@ -1,6 +1,6 @@
 # Email Infrastructure Platform (EIP) — Execution Plan
 
-> **Status:** Living document, v1.7 (2026-12-18).
+> **Status:** Living document, v1.8 (2026-12-18).
 > **Naming:** the product brand is **FlyttMail** (chosen by the product owner on 2026-12-18, `D-03`; it replaces the
 > earlier choice NkongMail the same day). Trademark clearance (`L-06`) and the company-name and domain checks
 > (`B-07`) are still to be done, and the brand is not used publicly until they pass. *EIP* remains the internal
@@ -1845,6 +1845,7 @@ Additions still expected:
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | v1.8: WP 0.9 drafted. API contracts v1.0 (draft) in `packages/api-contracts/`: native `/v1` (35 operations, the 13 message states of §3.4, `202 accepted`) and `/api/resend/v1` (29 operations covering every §3.6 Layer A capability). Both surfaces sign webhooks with Standard Webhooks, the scheme the Resend SDK verifies. The documents hold webhook payloads and error shapes; contract decisions CD-01–CD-08 await PO approval. The 487 generated contract tests pass, including the official Resend Node.js SDK 6.48.0 run unchanged against a contract-generated mock. They do not replace the reference run against Resend in WP 2.7 (`A-09`). The package README lists the prototype's differences from the contract, found by reading the code. |
 | 2026-12-18 | v1.7: `D-10` decided (Resend Node.js SDK 6.x first, then Python, then the others); `D-06` decided (AWS KMS + Secrets Manager behind a pluggable provider; OpenBao or encrypted local store for self-hosted). WP 0.4 now also depends on `A-01` and `D-05`. |
 | 2026-12-18 | v1.6: product owner approved the architecture specification (WP 0.8) and the acceptance criteria with BW-1 (WP 0.11). |
 | 2026-12-18 | v1.5: WP 0.11 drafted: [`ACCEPTANCE_CRITERIA.md`](./ACCEPTANCE_CRITERIA.md) with measurable criteria per stage, the release-gate schedule, a proposed benchmark workload (BW-1) and the evidence template in `evidence/`. Awaiting product-owner approval. |
