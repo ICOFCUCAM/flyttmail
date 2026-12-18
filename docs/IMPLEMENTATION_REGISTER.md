@@ -194,6 +194,7 @@ Plan: [§8.7](./EXECUTION_PLAN.md).
 
 | Date | Change |
 |------|--------|
+| 2026-12-18 | Sending domain `mail.flyttmail.com` decided; DNS plan in `docs/dns/`; staging signs with `stg1` (`N-01` decided, `N-02`, `N-03` in progress). |
 | 2026-12-18 | WP 1.5: second DKIM signature with FlyttMail's own domain; new secrets `S-10`, `S-11` in the onboarding register. |
 | 2026-12-18 | WP 1.5: complaint handling (ARF feedback loops, signed `Feedback-ID`); prototype 39/39, MTA e2e 24/24. |
 | 2026-12-18 | WP 1.5: IP warm-up limits enforced in the workers (prototype 34/34). |
