@@ -14,7 +14,7 @@ delivery intelligence and abuse protection, with delivery through Amazon SES, ot
   and have a switch that remembers the choice. Type: Inter Tight (headings), Inter (text), JetBrains Mono (code),
   self-hosted under the SIL Open Font License (`public/assets/fonts/LICENSE-*.txt`).
 - **Template starters:** `GET /v1/template-starters` returns nine ready-made emails, three designs (Fjord, Signal,
-  Postmark) for a welcome, a receipt and a password reset (`src/services/starters.ts`). They are table-based HTML
+  Letterpress) for a welcome, a receipt and a password reset (`src/services/starters.ts`). They are table-based HTML
   with inline styles and a plain-text part, and name only the customer's company, never FlyttMail. The console's
   Templates page offers them under "Start from a design"; a starter becomes the customer's own template when saved.
   The homepage's prices are the proposed ones of plan §9.1 and are marked so; accounts are still created by an

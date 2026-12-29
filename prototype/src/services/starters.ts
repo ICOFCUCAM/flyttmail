@@ -4,7 +4,7 @@
 // and a "bulletproof" button. Nothing in it names FlyttMail, so the mail carries the customer's brand only.
 import { escapeHtml } from './templates.ts';
 
-export type StyleId = 'fjord' | 'signal' | 'postmark';
+export type StyleId = 'fjord' | 'signal' | 'letterpress';
 export type KindId = 'welcome' | 'receipt' | 'password-reset';
 
 interface Style {
@@ -31,8 +31,8 @@ export const STYLES: Record<StyleId, Style> = {
     body: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", heading: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif",
     headingWeight: 600, headingSize: 28, radius: 8,
   },
-  postmark: {
-    name: 'Postmark', description: 'Warm and editorial: a serif headline on paper tones with one post-office red button.', scheme: 'light',
+  letterpress: {
+    name: 'Letterpress', description: 'Warm and editorial: a serif headline on paper tones with one deep-red button.', scheme: 'light',
     page: '#EFE9DF', card: '#FAF7F1', ink: '#1C1A17', muted: '#5E574D', line: '#E0D7C8',
     accent: '#B93A24', onAccent: '#FFFFFF', accentText: '#A83420',
     body: "'Inter',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", heading: "'Instrument Serif',Georgia,'Times New Roman',serif",

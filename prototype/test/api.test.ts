@@ -56,7 +56,7 @@ test('pages: the homepage at /, the console at /console, their brand files, noth
 test('template starters: three designs for three emails, each renders and saves as a template', async () => {
   const t = await setup();
   const { data } = (await t.call('GET', '/v1/template-starters')).body;
-  assert.deepEqual([...new Set(data.map((s: { style: string }) => s.style))], ['fjord', 'signal', 'postmark']);
+  assert.deepEqual([...new Set(data.map((s: { style: string }) => s.style))], ['fjord', 'signal', 'letterpress']);
   assert.deepEqual([...new Set(data.map((s: { kind: string }) => s.kind))], ['welcome', 'receipt', 'password-reset']);
   assert.equal(data.length, 9);
   for (const s of data) {
