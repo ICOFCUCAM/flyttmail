@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { ContentStore } from '@flyttmail/content-store';
 import type { SendJob } from '@flyttmail/queues';
+import type { MailBrand } from '@flyttmail/shared-security';
 import { classifyDomains, countByGroup, domainOf, nextDayStart, reserve, settle, type MailboxGroup, type MxResolver, type Reservation, type WarmupSettings } from '@flyttmail/warmup';
 import { buildMessage, returnPath, type ContentDoc, type DkimKey } from './message.ts';
 import type { AttemptResult, Transport } from './transports.ts';
@@ -21,6 +22,8 @@ export interface DeliveryDeps {
   transports: Transport[];
   /** FlyttMail's own second signature (feedback loops), if configured. */
   platformDkim?: { domain: string; selector: string; keyRef: string };
+  /** The platform's header names on outgoing mail (HEADER_PREFIX, FEEDBACK_ID_SENDER; white label). Default: FlyttMail's. */
+  brand?: MailBrand;
   /** Attempts before deferred recipients fail. Default 8. */
   maxAttempts?: number;
   backoffSeconds?: number[];
@@ -150,7 +153,7 @@ export async function deliverMessage(deps: DeliveryDeps, job: SendJob): Promise<
   }
   // The own MTA sends from the pool's IP (infrastructure/mta IP_POOLS) and removes the header. It is prepended
   // unsigned, so the DKIM signatures stay valid, and only the own-IP transport ever sees it.
-  const poolHeader = reservation && w!.ipPools.length > 0 ? Buffer.from(`X-Flyttmail-Pool: ${reservation.pool}\r\n`) : null;
+  const poolHeader = reservation && w!.ipPools.length > 0 ? Buffer.from(`${deps.brand?.poolHeader ?? 'X-Flyttmail-Pool'}: ${reservation.pool}\r\n`) : null;
 
   const tried: { transport: string; result: AttemptResult }[] = [];
   let answer: { transport: string; result: AttemptResult } | undefined;
@@ -375,7 +378,7 @@ async function prepare(deps: DeliveryDeps, job: SendJob, m: Claimed) {
   const p = deps.platformDkim;
   if (p && p.domain !== domain.domain_name) dkim.push({ domainName: p.domain, keySelector: p.selector, privateKey: await deps.secrets.field(p.keyRef, 'private_key') });
 
-  const message = await buildMessage({ messageId: id, organizationId: org, domain: domain.domain_name, doc, attachments, dkim, campaignId: m.campaignId });
+  const message = await buildMessage({ messageId: id, organizationId: org, domain: domain.domain_name, doc, attachments, dkim, campaignId: m.campaignId, brand: deps.brand });
   return {
     kind: 'send' as const,
     raw: message,

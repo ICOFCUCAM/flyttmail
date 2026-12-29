@@ -1,3 +1,4 @@
+import { isPlatformHeader, mailBrand, type MailBrand } from '@flyttmail/shared-security';
 import { UUID } from '../common/validate.ts';
 
 // Validation of one SendEmailRequest (contract: components.schemas.SendEmailRequest), ported from
@@ -48,7 +49,7 @@ export const MAX_SCHEDULE_DAYS = 30;
 
 const FIELDS = new Set(['from', 'to', 'cc', 'bcc', 'reply_to', 'subject', 'html', 'text', 'template_id', 'template_version', 'variables', 'headers', 'tags', 'attachments', 'scheduled_at', 'stream']);
 // The contract's list, plus the headers FlyttMail itself adds on the way out (feedback loop, tracking, IP pool).
-const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version', 'content-transfer-encoding', 'sender', 'feedback-id', 'x-flyttmail-id', 'x-flyttmail-pool']);
+const FORBIDDEN_HEADERS = new Set(['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id', 'dkim-signature', 'return-path', 'content-type', 'mime-version', 'content-transfer-encoding', 'sender', 'feedback-id']);
 const EMAIL = /^[^\s@<>()",;:]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const HEADER_NAME = /^[!-9;-~]{1,100}$/;
 const TAG_PART = /^[A-Za-z0-9_-]{1,256}$/;
@@ -75,7 +76,7 @@ export const formatAddress = (a: Address) => (a.name ? `${a.name.replace(/[<>"]/
 export const domainOf = (address: string) => address.slice(address.lastIndexOf('@') + 1);
 
 /** Validates one request. Returns the problems, or the normalised request when there are none. */
-export function parseSendRequest(body: unknown, now = new Date()): { request?: SendRequest; problems: Problem[] } {
+export function parseSendRequest(body: unknown, now = new Date(), brand: MailBrand = mailBrand()): { request?: SendRequest; problems: Problem[] } {
   const problems: Problem[] = [];
   const bad = (field: string, message: string) => problems.push({ field, message });
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return { problems: [{ field: '(body)', message: 'must be a JSON object' }] };
@@ -160,7 +161,8 @@ export function parseSendRequest(body: unknown, now = new Date()): { request?: S
       if (entries.length > 50) bad('headers', 'takes at most 50 headers');
       for (const [k, v] of entries) {
         if (!HEADER_NAME.test(k)) bad(`headers.${k}`, 'is not a valid header name');
-        else if (FORBIDDEN_HEADERS.has(k.toLowerCase())) bad(`headers.${k}`, 'is set by FlyttMail and cannot be given');
+        // The platform's own X-<prefix>-… headers too (FlyttMail's and HEADER_PREFIX's): X-…-Pool would choose the sending IP.
+        else if (FORBIDDEN_HEADERS.has(k.toLowerCase()) || isPlatformHeader(k, brand)) bad(`headers.${k}`, 'is set by the platform and cannot be given');
         else if (!isString(v) || LINE_BREAK.test(v) || v.length > 998) bad(`headers.${k}`, 'must be a single-line string of at most 998 characters');
         else headers[k] = v;
       }

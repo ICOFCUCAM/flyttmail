@@ -24,7 +24,7 @@ A job names a message (`{message_id, organization_id}`); everything else is read
    reason `domain_deleted` or `domain_not_verified`, without a dead letter, and nothing is sent. Any
    other error (database, secret store) puts the message back as it was and BullMQ retries the job.
 3. **Build** (`message.ts`). RFC 5322 with CRLF, `Message-ID: <id@domain>`, `X-Flyttmail-Id`,
-   `Feedback-ID: <campaign|tx>:<org>:flyttmail`; Bcc only in the envelope, never a header. Signed with the
+   `Feedback-ID: <campaign|tx>:<org>:flyttmail` (both renamed by `HEADER_PREFIX`, see White label); Bcc only in the envelope, never a header. Signed with the
    customer's key first (DMARC alignment), then FlyttMail's own key if `PLATFORM_DKIM_*` is set (feedback loops);
    `Feedback-ID` is in the signed headers. Envelope sender: VERP `bounce+<id>@<return_path_subdomain>.<domain>`.
 4. **Send** through the transport chain. **The duplicate rule** (plan §3.5, AC-2.02): the next transport is tried
@@ -71,6 +71,26 @@ it gives back the room of every recipient the own MTA did not accept.
 The API reads the same `WARMUP_*` settings for `GET /admin/warmup` and `/admin/ip-pools`; they must match the
 worker's.
 
+
+## White label (self-hosted)
+
+FlyttMail's own headers on outgoing mail take their name from one setting, so a self-hosted installation can send
+under its own name. Set the same `HEADER_PREFIX` on the API, the delivery worker, the inbound worker and the MTA
+(`infrastructure/mta`):
+
+| Header | Default | With `HEADER_PREFIX=Acmemail` |
+|--------|---------|-------------------------------|
+| The email's id (bounce and complaint handling read it back) | `X-Flyttmail-Id` | `X-Acmemail-Id` |
+| The sending IP pool (for the MTA only; removed before delivery) | `X-Flyttmail-Pool` | `X-Acmemail-Pool` |
+| The last field of `Feedback-ID` (Gmail Postmaster Tools) | `…:flyttmail` | `…:acmemail` (or `FEEDBACK_ID_SENDER`) |
+
+`HEADER_PREFIX` is 1 to 31 letters and digits, starting with a letter; `FEEDBACK_ID_SENDER` 1 to 40 letters, digits,
+`.`, `_` or `-`. FlyttMail's own names keep working after a rename: complaints about mail sent before it are still
+matched by `X-Flyttmail-Id`, the MTA still routes on `X-Flyttmail-Pool`, and customers may set neither namespace
+(a customer's `X-…-Pool` would choose the sending IP). The other names on outgoing mail were already settings:
+`HELO_HOSTNAME`, `PLATFORM_DKIM_DOMAIN`, `SPF_INCLUDE` and `BOUNCE_MX_HOST`; From, DKIM and the return path are the
+customer's own domain.
+
 ## Run
 
 ```bash
@@ -94,6 +114,7 @@ DATABASE_URL=… REDIS_URL=redis://… TRANSPORTS=smtp SMTP_HOST=… HELO_HOSTNA
 | `PLATFORM_DKIM_DOMAIN`, `PLATFORM_DKIM_SELECTOR`, `PLATFORM_DKIM_KEY_REF` | no | The second signature; the key by reference |
 | `CONTENT_DIR` | no | The API's content store directory (local profile); default `data/content` |
 | `MAX_ATTEMPTS` | no | Default 8 |
+| `HEADER_PREFIX`, `FEEDBACK_ID_SENDER` | no | White label: `X-<prefix>-Id`, `X-<prefix>-Pool` and the `Feedback-ID` sender (below). Default `Flyttmail`, `flyttmail` |
 
 Passwords and keys come from the deployment's secret injection; never from the repository.
 

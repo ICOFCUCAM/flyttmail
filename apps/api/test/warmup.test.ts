@@ -12,6 +12,7 @@ import { LocalContentStore } from '@flyttmail/content-store';
 import { promoteRetries } from '@flyttmail/scheduler';
 import { deliverMessage, smtpRelay, type AttemptResult, type DeliveryDeps, type Envelope, type Transport } from '@flyttmail/delivery-worker';
 import { scriptedServer } from '@flyttmail/delivery-worker/testing';
+import { mailBrand } from '@flyttmail/shared-security';
 import { classifyDomains, loadWarmupSettings, reserve, settle, warmupStatus, type MxResolver, type WarmupSettings } from '@flyttmail/warmup';
 import { skip, startApi, type Api } from './helpers.ts';
 
@@ -247,6 +248,20 @@ describe('FlyttMail IP warm-up and dedicated IPs (WP 1.5, WP 5.4 part)', { skip 
     assert.equal(await deliverMessage(deps([t], single, at('2030-07-02')), job(o, id)), 'sent');
     assert.equal(poolHeader(t.calls[0].raw), undefined);
     assert.equal((await status(id)).ip_pool, 'own');
+  });
+
+  test('white label: HEADER_PREFIX renames the pool and id headers and the Feedback-ID sender; FlyttMail\'s names are gone', async () => {
+    const w = pooled('o1');
+    const o = await sender();
+    const own = stub('smtp');
+    const id = await send(o.token, addrs(1, 'w'));
+    const brand = mailBrand('Acmemail');
+    assert.equal(await deliverMessage({ ...deps([own], w, at('2030-07-05')), brand }, job(o, id)), 'sent');
+    const raw = own.calls[0].raw.toString('latin1');
+    assert.match(raw, /^X-Acmemail-Pool: o1\r\n/);
+    assert.match(raw, new RegExp(`^X-Acmemail-Id: ${id}\\r$`, 'mi'));
+    assert.match(raw, /^Feedback-ID: tx:[0-9a-f-]+:acmemail\r$/m);
+    assert.doesNotMatch(raw, /flyttmail/i);
   });
 
   test('worker: over the limit, mail overflows to a fallback relay (no pool header there, nothing counted)', async () => {

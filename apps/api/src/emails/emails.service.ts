@@ -112,7 +112,7 @@ export class EmailsService {
     const problems: Problem[] = [];
     const now = new Date();
     for (const [i, item] of (items as unknown[]).entries()) {
-      const r = parseSendRequest(item, now);
+      const r = parseSendRequest(item, now, this.config.brand);
       if (r.request) requests.push(r.request);
       problems.push(...r.problems.map((p) => (batch ? { index: i, ...p } : p)));
     }

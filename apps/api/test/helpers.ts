@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createHarness, adminUrl, type Harness } from '@flyttmail/database/testing';
-import { LocalSecretStore, SecretResolver } from '@flyttmail/shared-security';
+import { LocalSecretStore, mailBrand, SecretResolver } from '@flyttmail/shared-security';
 import { CONTRACTS, formatErrors, jsonContent, loadContract, type Contract } from '@flyttmail/api-contracts';
 import { createApp } from '../src/app.ts';
 import type { ApiConfig } from '../src/config.ts';
@@ -90,6 +90,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}): Promise<Api>
     secrets,
     webhookSecretPrefix: 'local:webhooks',
     dkimSecretPrefix: 'local:dkim',
+    brand: mailBrand(),
     dns: { spfInclude: 'include:_spf.mail.flyttmail.test', bounceMxHost: 'mta1.mail.flyttmail.test' },
     resolver: dns,
     ...overrides,

@@ -38,7 +38,7 @@ every message for `bounce+<message id>@bounces.<domain>` and for `fbl@<MTA host>
 - **Matching.** A DSN is found from the VERP recipient. It must agree with its message: the return-path host is
   `<return_path_subdomain>.<domain>` of the message's domain, the envelope id (the worker sends the message id as
   `ENVID`), if present, is the message id, and each reported recipient is one the message went to. A complaint is
-  found from the original's `X-Flyttmail-Id`, else `Message-ID` (`<id@domain>`), else the VERP sender; its recipient
+  found from the original's `X-Flyttmail-Id` (or `X-<HEADER_PREFIX>-Id`), else `Message-ID` (`<id@domain>`), else the VERP sender; its recipient
   from `Original-Rcpt-To`, else the original's `To`/`Cc`. Microsoft redacts recipients: a single-recipient message is
   still attributed; a multi-recipient one is recorded without a recipient (it counts toward the complaint rate of the
   organization and of the IP pool, but nobody is suppressed).
@@ -68,6 +68,7 @@ DATABASE_URL=… DATABASE_ROLE=flyttmail_service MTA_FEEDBACK_TOKEN=… PORT=300
 | `MTA_FEEDBACK_TOKEN` | yes | The secret path segment, at least 32 characters. Kept in OpenBao and the deployment's encrypted env, never in the repository. The MTA hosts get `https://<this host>/feedback/mta/<token>` in `/etc/flyttmail/feedback-url` ([MTA README](../../infrastructure/mta/README.md) step 5) |
 | `PORT`, `HOST` | no | Default `3002`, `0.0.0.0`; put TLS in front (the token is in the path) |
 | `MAX_MESSAGE_BYTES` | no | Default 10 MB |
+| `HEADER_PREFIX` | no | White label: a complaint's original is matched by `X-<prefix>-Id`, then by FlyttMail's `X-Flyttmail-Id` (mail sent before a rename). Default `Flyttmail` ([delivery worker](../delivery-worker/README.md#white-label-self-hosted)) |
 
 ## Test
 

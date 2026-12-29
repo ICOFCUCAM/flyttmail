@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { LocalContentStore } from '@flyttmail/content-store';
 import { redisOptions, STREAMS, type Stream } from '@flyttmail/queues';
-import { LocalSecretStore, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
+import { LocalSecretStore, mailBrandFromEnv, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
 import { loadWarmupSettings, systemResolver } from '@flyttmail/warmup';
 import { logTransport, smtpRelay, startWorkers, type Transport } from './index.ts';
 
@@ -85,6 +85,7 @@ const workers = startWorkers(
     store: new LocalContentStore(env.CONTENT_DIR ?? 'data/content'),
     secrets: new SecretResolver(stores),
     transports,
+    brand: mailBrandFromEnv(env),
     platformDkim: env.PLATFORM_DKIM_DOMAIN ? { domain: env.PLATFORM_DKIM_DOMAIN, selector: required('PLATFORM_DKIM_SELECTOR'), keyRef: required('PLATFORM_DKIM_KEY_REF') } : undefined,
     maxAttempts: Number(env.MAX_ATTEMPTS ?? 8),
     warmup: warmup.transports.length > 0 ? { settings: warmup, resolver: systemResolver() } : undefined,

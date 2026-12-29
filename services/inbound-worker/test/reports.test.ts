@@ -34,3 +34,13 @@ test('arf: report fields and the original; the message from X-Flyttmail-Id, Mess
   assert.equal(parseArf(dsn({ rcpt: 'a@b.c', action: 'failed', status: '5.1.1' })), undefined, 'a DSN is not a complaint');
   assert.equal(parseArf('Subject: Please confirm your feedback loop\r\n\r\nclick'), undefined);
 });
+
+test('arf, white label: the id under the configured header first, FlyttMail\'s still read; other names are not ids', () => {
+  const OTHER = '0193f3c1-7a2b-7c4d-8e9f-0a1b2c3d4e5f';
+  const names = ['x-acmemail-id', 'x-flyttmail-id'];
+  assert.equal(messageIdOf(parseArf(arf({ original: original({ 'X-Acmemail-Id': ID }) }))!, names), ID);
+  assert.equal(messageIdOf(parseArf(arf({ original: original({ 'X-Flyttmail-Id': ID }) }))!, names), ID, 'mail sent before the rename');
+  assert.equal(messageIdOf(parseArf(arf({ original: original({ 'X-Acmemail-Id': ID, 'X-Flyttmail-Id': OTHER }) }))!, names), ID, 'the configured name wins');
+  assert.equal(messageIdOf(parseArf(arf({ original: original({ 'X-Acmemail-Id': ID }) }))!), undefined, 'not read unless configured');
+  assert.equal(messageIdOf(parseArf(arf({ original: original({ 'X-Other-Id': ID }) }))!, names), undefined);
+});

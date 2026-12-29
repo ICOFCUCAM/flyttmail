@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { mailBrand, type MailBrand } from '@flyttmail/shared-security';
 
 // Builds the RFC 5322 message once per attempt, signed, from the content document the API stored
 // (apps/api send path) — ported from prototype/src/worker.ts buildMail.
@@ -44,12 +45,15 @@ export interface BuildInput {
   /** The customer's key first (DMARC aligns with it), then FlyttMail's own for feedback loops, if configured. */
   dkim: DkimKey[];
   campaignId: string | null;
+  /** The platform's header names (HEADER_PREFIX; white label). Default: FlyttMail's. */
+  brand?: MailBrand;
 }
 
 const asNodemailer = (a: Address) => (a.name ? { name: a.name, address: a.address } : a.address);
 
 export async function buildMessage(input: BuildInput): Promise<Buffer> {
   const { doc } = input;
+  const brand = input.brand ?? mailBrand();
   const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
   const info = await composer.sendMail({
     from: asNodemailer(doc.from),
@@ -62,9 +66,9 @@ export async function buildMessage(input: BuildInput): Promise<Buffer> {
     text: doc.text ?? undefined,
     headers: {
       ...doc.headers,
-      'X-Flyttmail-Id': input.messageId,
+      [brand.idHeader]: input.messageId,
       // Gmail Postmaster Tools groups complaint rates by this (campaign:customer:sender); it must be DKIM-signed.
-      'Feedback-ID': `${input.campaignId ?? 'tx'}:${input.organizationId}:flyttmail`,
+      'Feedback-ID': `${input.campaignId ?? 'tx'}:${input.organizationId}:${brand.feedbackSender}`,
     },
     messageId: `<${input.messageId}@${input.domain}>`,
     attachments: doc.attachments.map((a, i) => ({ filename: a.filename, content: input.attachments[i], contentType: a.content_type, ...(a.content_id ? { cid: a.content_id } : {}) })),

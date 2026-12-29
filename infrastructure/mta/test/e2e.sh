@@ -35,6 +35,7 @@ MTA_OPS_EMAIL=ops@ops.inbox.test
 APP_SOURCE_IPS="127.0.0.1"
 INET_PROTOCOLS=ipv4
 IP_POOLS="ip1,127.0.0.2,mta1.flyttmail.test ip2,127.0.0.3,mta2.flyttmail.test"
+HEADER_PREFIX=Acmemail
 EOF
 mkdir -p /etc/postfix/flyttmail
 echo '/@([a-z0-9-]+\.)*inbox\.test$/   smtp:[127.0.0.1]:2526' > /etc/postfix/flyttmail/transport.local
@@ -129,6 +130,17 @@ r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" 
 check "port 587: a new-stack (UUID) VERP return path is accepted" grep -qE "<~ +250 2\.0\.0 Ok: queued" <<<"$r"
 r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --from "bounce+em_x@bounces.acme.test" --to someone@inbox.test --header 'X-Flyttmail-Pool: ip9')"
 check "port 587: a pool this MTA does not have is deferred (4xx), never sent from another IP" grep -qE "(<\*\*|<~\*) +451 4\.3\.0 unknown IP pool" <<<"$r"
+# White label (HEADER_PREFIX=Acmemail): the renamed pool header routes the same way and is removed before delivery;
+# FlyttMail's own name keeps working (the prototype above sent with it).
+r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --from "bounce+em_x@bounces.acme.test" --to someone@inbox.test --header 'X-Acmemail-Pool: ip9')"
+check "white label: an unknown pool in X-Acmemail-Pool is deferred too" grep -qE "(<\*\*|<~\*) +451 4\.3\.0 unknown IP pool" <<<"$r"
+r="$(sw --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --from "bounce+em_x@bounces.acme.test" --to white@inbox.test --header 'X-Acmemail-Pool: ip2' --header 'Subject: e2e white label')"
+check "white label: X-Acmemail-Pool is accepted" grep -qE "<~ +250 2\.0\.0 Ok: queued" <<<"$r"
+white() { for _ in $(seq 1 30); do f="$(grep -l '^Subject: e2e white label' "$work"/sink/msg-*.eml 2>/dev/null | head -n1)"; [ -n "$f" ] && return 0; postqueue -f >/dev/null 2>&1; sleep 1; done; return 1; }
+check "white label: the message reaches the recipient server" white
+wl="$(grep -l '^Subject: e2e white label' "$work"/sink/msg-*.eml 2>/dev/null | head -n1)"
+check "white label: it left from pool ip2's address with its HELO name" grep -q '^rcpt white@inbox.test from 127.0.0.3 helo mta2.flyttmail.test$' "$work/sink.log"
+check "white label: the renamed pool header is removed before delivery" sh -c "[ -n '$wl' ] && ! grep -qi '^X-Acmemail-Pool' '$wl'"
 other_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -n "$other_ip" ] && [ "$other_ip" != 127.0.0.1 ]; then
   r="$(swaks --server "$other_ip" --port 587 --tls --auth PLAIN --auth-user "$user" --auth-password "$pw" --helo e2e.test --from "bounce+em_x@bounces.acme.test" --to someone@example.com --suppress-data </dev/null 2>&1)"

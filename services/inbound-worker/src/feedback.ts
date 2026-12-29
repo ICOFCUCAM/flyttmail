@@ -130,10 +130,10 @@ const providerEvent = (c: pg.PoolClient, m: Message, type: 'dsn' | 'arf', payloa
  * return-path host is the message's domain's; the envelope id, if present, is the message id; every reported
  * recipient is one the message went to), so a forged report about someone else's message changes nothing.
  */
-export async function applyMtaFeedback(pool: pg.Pool, verpRecipient: string, raw: string): Promise<FeedbackResult> {
+export async function applyMtaFeedback(pool: pg.Pool, verpRecipient: string, raw: string, idHeaders?: string[]): Promise<FeedbackResult> {
   // Complaint reports arrive at fbl@<MTA host>, and occasionally at a return path.
   const arf = parseArf(raw);
-  if (arf) return applyComplaint(pool, arf);
+  if (arf) return applyComplaint(pool, arf, idHeaders);
   const verp = parseVerp(verpRecipient);
   if (!verp) return ignored('not a FlyttMail return path');
   const dsn = parseDsn(raw);
@@ -184,9 +184,9 @@ async function applyDsn(c: pg.PoolClient, m: Message, dsn: Dsn): Promise<Feedbac
  * attributed, and a multi-recipient one is recorded without a recipient (it counts toward the complaint rate of the
  * organization and of the IP it went out from, but nobody is suppressed).
  */
-async function applyComplaint(pool: pg.Pool, arf: Arf): Promise<FeedbackResult> {
+async function applyComplaint(pool: pg.Pool, arf: Arf, idHeaders?: string[]): Promise<FeedbackResult> {
   if (!COMPLAINT_TYPES.has(arf.feedbackType)) return ignored(`feedback type ${arf.feedbackType}`);
-  const id = messageIdOf(arf);
+  const id = messageIdOf(arf, idHeaders);
   if (!id) return ignored('no FlyttMail email in the report');
   return transaction(pool, async (c) => {
     const m = await lockMessage(c, id);

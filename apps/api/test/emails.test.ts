@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { skip, startApi, type Api } from './helpers.ts';
+import { parseSendRequest } from '../src/emails/send-request.ts';
+import { mailBrand } from '@flyttmail/shared-security';
 
 const HTML = '<p>It works</p>';
 
@@ -98,6 +100,8 @@ describe('FlyttMail send API (WP 1.3)', { skip }, () => {
       [email({ headers: { From: 'evil@example.com' } }), ['headers.From']],
       [email({ headers: { 'X-Ok': 'a\r\nBcc: victim@example.com' } }), ['headers.X-Ok']],
       [email({ headers: { 'Bad Name': 'x' } }), ['headers.Bad Name']],
+      [email({ headers: { 'X-Flyttmail-Pool': 'dedicated' } }), ['headers.X-Flyttmail-Pool']],
+      [email({ headers: { 'x-flyttmail-anything': 'x' } }), ['headers.x-flyttmail-anything']],
       [email({ tags: [{ name: 'has space', value: 'x' }] }), ['tags[0]']],
       [email({ attachments: [{ filename: 'a.pdf', content: 'not base64!' }] }), ['attachments[0].content']],
       [email({ attachments: [{ filename: '../etc/passwd', content: 'aGk=' }] }), ['attachments[0].filename']],
@@ -391,4 +395,13 @@ describe('FlyttMail send API (WP 1.3)', { skip }, () => {
     await block('domain', o.domainId);
     assert.equal((await send(o.token, email())).status, 403);
   });
+});
+
+test('white label: with HEADER_PREFIX, its X-<prefix>-… headers and FlyttMail\'s are both refused; others are kept', () => {
+  const brand = mailBrand('Acmemail');
+  const base = { from: 'hello@acme.example', to: 'ada@example.org', subject: 'Hi', text: 'Hi' };
+  const fields = (headers: Record<string, string>) => parseSendRequest({ ...base, headers }, new Date(), brand).problems.map((p) => p.field);
+  assert.deepEqual(fields({ 'X-Acmemail-Pool': 'dedicated', 'x-acmemail-id': 'x', 'X-Flyttmail-Pool': 'p' }), ['headers.X-Acmemail-Pool', 'headers.x-acmemail-id', 'headers.X-Flyttmail-Pool']);
+  const ok = parseSendRequest({ ...base, headers: { 'X-Acme-Pool': 'a', 'X-Acmemailer-Id': 'b' } }, new Date(), brand);
+  assert.deepEqual([ok.problems, ok.request?.headers], [[], { 'X-Acme-Pool': 'a', 'X-Acmemailer-Id': 'b' }]);
 });

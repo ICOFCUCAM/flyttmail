@@ -1,6 +1,6 @@
 // API settings from the environment. Secrets (database passwords, ADMIN_TOKEN) come from the secret store
 // (D-06) through the deployment's environment; they are never written to the repository.
-import { LocalSecretStore, OpenBaoProvider, SecretResolver, type SecretStore } from '@flyttmail/shared-security';
+import { LocalSecretStore, mailBrandFromEnv, OpenBaoProvider, SecretResolver, type MailBrand, type SecretStore } from '@flyttmail/shared-security';
 import { systemResolver, type DnsResolver, type DnsSettings } from '@flyttmail/domains';
 import { loadWarmupSettings, type WarmupSettings } from '@flyttmail/warmup';
 
@@ -38,6 +38,8 @@ export interface ApiConfig {
   webhookSecretPrefix: string;
   /** Where DKIM private keys go (DKIM_SECRET_PREFIX); the delivery worker reads them from the same store. */
   dkimSecretPrefix: string;
+  /** The platform's header names on outgoing mail (HEADER_PREFIX; white label): customers may not set them. */
+  brand: MailBrand;
   /** What customers' records point at: SPF_INCLUDE and BOUNCE_MX_HOST (register N-02; required in production). */
   dns: DnsSettings;
   /** The resolver domain checks use (tests replace it). */
@@ -85,6 +87,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     secrets: secretStore(env, required),
     webhookSecretPrefix: env.WEBHOOK_SECRET_PREFIX || (env.OPENBAO_ADDR ? `openbao:flyttmail/${production ? 'prod' : 'dev'}/webhooks` : 'local:webhooks'),
     dkimSecretPrefix: env.DKIM_SECRET_PREFIX || (env.OPENBAO_ADDR ? `openbao:flyttmail/${production ? 'prod' : 'dev'}/dkim` : 'local:dkim'),
+    brand: mailBrandFromEnv(env),
     dns: {
       spfInclude: env.SPF_INCLUDE || (production ? required('SPF_INCLUDE') : 'include:_spf.flyttmail.local'),
       bounceMxHost: (env.BOUNCE_MX_HOST || (production ? required('BOUNCE_MX_HOST') : 'feedback.flyttmail.local')).toLowerCase().replace(/\.$/, ''),

@@ -32,10 +32,16 @@ ADMIN_SSH_CIDRS="${ADMIN_SSH_CIDRS:-}"
 ACME_EMAIL="${ACME_EMAIL:-}"
 SUBMISSION_USER="${SUBMISSION_USER:-flyttmail}"
 IP_POOLS="${IP_POOLS:-}"
+HEADER_PREFIX="${HEADER_PREFIX:-Flyttmail}"
 
 [[ "$MTA_HOSTNAME" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "MTA_HOSTNAME must be a lower-case FQDN"
 [[ "$MTA_OPS_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "MTA_OPS_EMAIL is not an address"
 [[ "$INET_PROTOCOLS" =~ ^(ipv4|ipv6|all)$ ]] || die "INET_PROTOCOLS must be ipv4, ipv6 or all"
+[[ "$HEADER_PREFIX" =~ ^[A-Za-z][A-Za-z0-9]{0,30}$ ]] || die "HEADER_PREFIX must be 1 to 31 letters and digits, starting with a letter (the app's HEADER_PREFIX)"
+# The pool header the app adds: X-<HEADER_PREFIX>-Pool (white label), and always FlyttMail's own, so mail from an app
+# that has not been renamed yet (or the prototype) is still routed and still stripped.
+pool_headers="X-Flyttmail-Pool"
+[ "${HEADER_PREFIX,,}" = flyttmail ] || pool_headers+=" X-${HEADER_PREFIX}-Pool"
 ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$'
 for ip in $APP_SOURCE_IPS $ADMIN_SSH_CIDRS; do [[ "$ip" =~ $ipv4_re ]] || die "not an IPv4 address or CIDR: $ip"; done
 [ "$test_mode" = 1 ] || [ -n "$ACME_EMAIL" ] || die "set ACME_EMAIL (account address for the Let's Encrypt certificate)"
@@ -111,6 +117,8 @@ sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/transport.in" > /etc/postfix/fly
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/recipient_access.in" > /etc/postfix/flyttmail/recipient_access
 sed -e "s|@MTA_HOSTNAME_RE@|$host_re|g" "$files/submission_header_checks.in" > /etc/postfix/flyttmail/submission_header_checks
 install -m 0644 "$files/smtp_header_checks" /etc/postfix/flyttmail/smtp_header_checks
+# White label: the renamed pool header is removed before delivery too.
+[ "${HEADER_PREFIX,,}" = flyttmail ] || echo "/^X-${HEADER_PREFIX}-Pool:/   IGNORE" >> /etc/postfix/flyttmail/smtp_header_checks
 # Local additions (e.g. test transports) survive re-provisioning.
 [ -r /etc/postfix/flyttmail/transport.local ] && cat /etc/postfix/flyttmail/transport.local >> /etc/postfix/flyttmail/transport
 : > /etc/postfix/flyttmail/submission_clients
@@ -121,13 +129,15 @@ done
 
 # master.cf: replace the managed block, keep the distribution's own entries.
 sed -i '/^# --- FlyttMail (managed by provision.sh) ---$/,/^# --- end FlyttMail ---$/d' /etc/postfix/master.cf
-# IP pools: the API names the pool in X-Flyttmail-Pool; the submission cleanup sends the message to
+# IP pools: the API names the pool in X-<HEADER_PREFIX>-Pool; the submission cleanup sends the message to
 # that pool's transport (FILTER), which binds to the pool's IP and says its HELO name. A pool name the
 # host does not know defers the message (4xx), so a settings mismatch never sends from the wrong IP.
 pool_master=""
 for entry in $IP_POOLS; do
   IFS=, read -r p_name p_ip p_helo p_ip6 _ <<<"$entry"
-  echo "/^X-Flyttmail-Pool:[[:space:]]*${p_name}[[:space:]]*\$/   FILTER fm-pool-${p_name}:" >> /etc/postfix/flyttmail/submission_header_checks
+  for h in $pool_headers; do
+    echo "/^${h}:[[:space:]]*${p_name}[[:space:]]*\$/   FILTER fm-pool-${p_name}:" >> /etc/postfix/flyttmail/submission_header_checks
+  done
   pool_master+="fm-pool-${p_name} unix -  -       n       -       -       smtp
   -o syslog_name=postfix/fm-pool-${p_name}
   -o smtp_bind_address=${p_ip}
@@ -144,7 +154,9 @@ for entry in $IP_POOLS; do
 done
 # header_checks has no DEFER (an unknown action is only logged, and the mail would go out from the
 # default IP); REJECT with a 4.x.x status answers 451, so the API keeps the email and retries it.
-echo '/^X-Flyttmail-Pool:/   REJECT 4.3.0 unknown IP pool on this MTA (IP_POOLS)' >> /etc/postfix/flyttmail/submission_header_checks
+for h in $pool_headers; do
+  echo "/^${h}:/   REJECT 4.3.0 unknown IP pool on this MTA (IP_POOLS)" >> /etc/postfix/flyttmail/submission_header_checks
+done
 { sed '$d' "$files/master.cf.append"; printf '%s' "$pool_master"; tail -n 1 "$files/master.cf.append"; } >> /etc/postfix/master.cf
 # Test only (test/e2e.sh): pool mail goes to the test receiver instead of the recipient domain's MX.
 if [ "$test_mode" = 1 ] && [ -n "${POOL_TEST_NEXTHOP:-}" ]; then postconf -e "default_filter_nexthop = $POOL_TEST_NEXTHOP"; fi

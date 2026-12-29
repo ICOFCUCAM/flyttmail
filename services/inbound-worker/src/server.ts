@@ -15,6 +15,8 @@ export interface FeedbackServerOptions {
   /** Largest message accepted; default 10 MB, as the prototype. */
   maxBytes?: number;
   log?: (line: string) => void;
+  /** Header names that carry the email's id in a complaint's original (HEADER_PREFIX's first). Default: X-Flyttmail-Id. */
+  idHeaders?: string[];
 }
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
@@ -54,7 +56,7 @@ export function feedbackServer(o: FeedbackServerOptions): Server {
       const raw = await read(req);
       if (raw === null) return send(res, 413, { error: `larger than ${maxBytes} bytes` });
       if (raw.length === 0) return send(res, 400, { error: 'empty body' });
-      const result = await applyMtaFeedback(o.pool, rcpt, raw);
+      const result = await applyMtaFeedback(o.pool, rcpt, raw, o.idHeaders);
       if (result.outcome === 'ignored') log(`feedback ignored: ${result.reason}`);
       return send(res, 200, result);
     } catch (err) {

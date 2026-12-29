@@ -176,6 +176,7 @@ Each extra IP starts with no reputation, so each is warmed up on its own. The ap
   - The worker puts it in the pool with the most room left (least share of today's limit used; ties go to the first in the list), so every IP gets the volume it needs to grow.
   - One email is never split across IPs.
   - The relay adds an `X-Flyttmail-Pool: <name>` header. The MTA's submission cleanup routes on it, and removes it before delivery. It isn't part of either DKIM signature.
+  - White label: with `HEADER_PREFIX` set (the same as the app's), the header is `X-<prefix>-Pool`. The MTA routes on and removes both that and `X-Flyttmail-Pool`, so an app not yet renamed (or the prototype) keeps working.
   - Customers can't set this header (the API refuses it).
 - **Each IP has all the limits above to itself:** its own schedule, its own Gmail/Microsoft/Yahoo limits, and its own health.
   - The email remembers the pool it went out on, so a later bounce or complaint counts against that IP only.
@@ -231,7 +232,7 @@ An IP pool can belong to one account, on a plan with dedicated IPs (`dedicated_i
 
 DKIM is verified with `mailauth`, a dev dependency of the prototype, so run `npm install` first.
 
-Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-18), with the warm-up limit switched on: **24/24**. That covers:
+Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-29), with the warm-up limit and `HEADER_PREFIX=Acmemail` switched on: **36/36**. That covers:
 - delivered and bounced both reach the API through the pipe, and the bounced address is suppressed;
 - the envelope sender is the VERP return path;
 - STARTTLS to the recipient server;
@@ -239,6 +240,7 @@ Result on Ubuntu 24.04 with Postfix 3.8.6 (2026-12-18), with the warm-up limit s
 - **both DKIM signatures pass** after Postfix (the customer's, and FlyttMail's own from a key made with `dkim-keygen`), with `Feedback-ID` among the signed headers;
 - a complaint report sent to `fbl@` is suppressed for complaint and is not forwarded; a mail to `fbl@` that is not a report reaches the ops mailbox;
 - every refusal in the table above, including a client outside `APP_SOURCE_IPS`;
+- white label: a renamed pool header (`X-Acmemail-Pool`) routes to its pool's IP and HELO name and is removed before delivery, an unknown pool in it is deferred, and FlyttMail's own `X-Flyttmail-Pool` still works;
 - the queue is empty afterwards.
 
 The prototype's unit tests cover the DSN and complaint (ARF) parsers and the feedback endpoint: `prototype/test/mta-feedback.test.ts`.

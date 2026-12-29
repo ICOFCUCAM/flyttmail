@@ -38,6 +38,14 @@ Errors are `SecretError`s with a reason (`not_found`, `forbidden`, `integrity`, 
 `invalid_value`) and the reference. They never contain a secret value, and OpenBao's error bodies are not passed
 on.
 
+## Mail brand (white label)
+
+`mailBrand(prefix, feedbackSender)` and `mailBrandFromEnv(env)` (`HEADER_PREFIX`, `FEEDBACK_ID_SENDER`) name the
+platform's own headers on outgoing mail: `X-<prefix>-Id`, `X-<prefix>-Pool` and the `Feedback-ID` sender.
+`idHeaderNames` lists the names an email's id is read from (the configured one, then FlyttMail's); `isPlatformHeader`
+says whether a customer-given header is in either reserved namespace. See the
+[delivery worker](../../services/delivery-worker/README.md#white-label-self-hosted).
+
 ## Tests
 
 ```bash

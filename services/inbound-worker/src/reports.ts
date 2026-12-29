@@ -88,11 +88,16 @@ export function addresses(header: string | undefined): string[] {
   return [...(header ?? '').matchAll(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g)].map((m) => m[0].toLowerCase());
 }
 
-/** The message a complaint is about: X-Flyttmail-Id, else Message-ID <id@domain>, else the VERP sender. */
-export function messageIdOf(arf: Arf): string | undefined {
+/**
+ * The message a complaint is about: the id header (the configured `X-<prefix>-Id`, then FlyttMail's own, for mail
+ * sent before a rename), else Message-ID <id@domain>, else the VERP sender.
+ */
+export function messageIdOf(arf: Arf, idHeaders: string[] = ['x-flyttmail-id']): string | undefined {
   const h = arf.original;
-  const header = h?.get('x-flyttmail-id')?.trim();
-  if (header && new RegExp(`^${UUID}$`).test(header)) return header.toLowerCase();
+  for (const name of idHeaders) {
+    const header = h?.get(name.toLowerCase())?.trim();
+    if (header && new RegExp(`^${UUID}$`).test(header)) return header.toLowerCase();
+  }
   const mid = h?.get('message-id')?.match(new RegExp(`^<?(${UUID})@`))?.[1];
   if (mid) return mid.toLowerCase();
   const verp = (arf.originalMailFrom ?? h?.get('return-path') ?? '').match(new RegExp(`bounce\\+(${UUID})@`))?.[1];

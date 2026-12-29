@@ -1,6 +1,7 @@
 // The message as it leaves the worker: headers, the absent Bcc, and both DKIM signatures verified by mailauth.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mailBrand } from '@flyttmail/shared-security';
 import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { dkimVerify } from 'mailauth/lib/dkim/verify.js';
 import { buildMessage, returnPath, type ContentDoc } from '../src/message.ts';
@@ -50,6 +51,15 @@ test('headers: id, Feedback-ID, Message-ID on the sending domain; no Bcc header;
   assert.ok(!/\n(?<!\r\n)/.test(eml.replace(/\r\n/g, '')), 'CRLF line endings only');
   const campaign = (await buildMessage({ messageId: 'm-1', organizationId: 'org-1', domain: 'acme.example', doc, attachments: [Buffer.from('x')], dkim: [], campaignId: 'c-9' })).toString();
   assert.match(campaign, /^Feedback-ID: c-9:org-1:flyttmail\r$/m);
+});
+
+test('white label: HEADER_PREFIX names the id header and the Feedback-ID sender; no FlyttMail name in the message', async () => {
+  const brand = mailBrand('Acmemail', 'acme.mail');
+  const eml = (await buildMessage({ messageId: 'm-1', organizationId: 'org-1', domain: 'acme.example', doc, attachments: [Buffer.from('x')], dkim: [], campaignId: null, brand })).toString();
+  const head = eml.slice(0, eml.indexOf('\r\n\r\n'));
+  assert.match(head, /^X-Acmemail-Id: m-1\r$/im);
+  assert.match(head, /^Feedback-ID: tx:org-1:acme\.mail\r$/m);
+  assert.doesNotMatch(eml, /flyttmail/i);
 });
 
 test('DKIM: customer first (DMARC alignment), FlyttMail second; both verify, and Feedback-ID is signed', async () => {
