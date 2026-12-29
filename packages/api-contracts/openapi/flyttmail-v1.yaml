@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FlyttMail API
-  version: 1.2.0
+  version: 1.2.1
   summary: The native FlyttMail REST API, served under /v1.
   description: |
     The native API of the FlyttMail email platform. It exposes the full message model of plan §3.4, including the
@@ -10,7 +10,8 @@ info:
 
     **Status of this document.** Contract v1.0, approved by the product owner on 2026-12-18 (WP 0.9). v1.1 (approved
     2026-12-18, WP 2.3) adds `replayWebhookDelivery`; v1.2 (approved 2026-12-18, WP 1.8) adds message-log search on
-    `listEmails`, delivery attempts on `getEmail`, and the event feed `listActivity`. Additive only (CD-08). The prototype in `prototype/` serves an earlier `/v1`; the
+    `listEmails`, delivery attempts on `getEmail`, and the event feed `listActivity`; v1.2.1 (approved 2026-12-29)
+    rewords the id header convention for white-labelled installations, with no change to the API. Additive only (CD-08). The prototype in `prototype/` serves an earlier `/v1`; the
     differences are listed in `packages/api-contracts/README.md`. The NestJS API of WP 1.x/2.x implements this
     contract, and the SDKs of WP 2.9 are generated from it.
 
@@ -24,7 +25,9 @@ info:
       (plan §3.4: "Persist before acknowledging accepted requests").
     - Webhooks are signed with the Standard Webhooks scheme, the same as the Resend-compatible namespace.
     - Within `/v1`, changes are additive only. New response fields may appear; clients must ignore unknown fields.
-    - Every response carries `X-Request-Id`. Every email carries the `X-Flyttmail-Id` header with its id.
+    - Every response carries `X-Request-Id`. Every email carries a header with its id: `X-Flyttmail-Id`, or
+      `X-<prefix>-Id` on an installation that sets its own `HEADER_PREFIX` (white label). Headers in either
+      namespace (`X-Flyttmail-…`, `X-<prefix>-…`) are set by the platform and cannot be given in a send.
   license:
     name: Proprietary. All rights reserved.
     identifier: LicenseRef-Proprietary

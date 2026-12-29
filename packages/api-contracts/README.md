@@ -5,8 +5,9 @@ The API contracts of FlyttMail, and the contract tests generated from them.
 - **Work package:** WP 0.9 ([Implementation Register](../../docs/IMPLEMENTATION_REGISTER.md))
 - **Acceptance criteria:** AC-2.16 (contract tests for `/v1` and `/api/resend/v1`); prepares AC-2.04 (the official
   Resend Node.js SDK works unchanged)
-- **Status:** contract v1.2, **approved** by the product owner on 2026-12-18 (v1.0 the same day; v1.1 adds
-  `replayWebhookDelivery`, WP 2.3; v1.2 adds the message log, WP 1.8). Nothing serves these APIs yet. WP 2.1 builds the native API against
+- **Status:** contract v1.2.1, **approved** by the product owner (v1.0, v1.1 and v1.2 on 2026-12-18: v1.1 adds
+  `replayWebhookDelivery`, WP 2.3; v1.2 adds the message log, WP 1.8; v1.2.1 on 2026-12-29 rewords the id header
+  for white label). Nothing serves these APIs yet. WP 2.1 builds the native API against
   `flyttmail-v1.yaml`, and WP 2.7 builds the Resend-compatible namespace against `resend-v1.yaml`.
 
 | File | What it is |
@@ -90,6 +91,10 @@ gains `attempts` (each delivery attempt per provider: outcome, SMTP stage, reply
 `listActivity` (`GET /v1/activity`, as the prototype's; `/v1/events` is product-event ingestion) is the organization's
 email event feed, newest first, by `type`, `email_id` or `recipient`.
 Additive (CD-08): new optional parameters, a new field, a new operation.
+
+**v1.2.1 (approved by the product owner on 2026-12-29):** wording only. The conventions say every email carries
+its id in `X-Flyttmail-Id`, or in `X-<prefix>-Id` on an installation with its own `HEADER_PREFIX` (white label), and
+that headers in either namespace cannot be given in a send. No operation, parameter or schema changes.
 
 ## Mapping notes (Resend namespace → FlyttMail model)
 
