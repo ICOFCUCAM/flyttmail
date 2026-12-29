@@ -18,7 +18,7 @@ test('auth: missing, invalid and valid keys', async () => {
   assert.equal(ok.body.limits.name, 'Business');
 });
 
-test('pages: the homepage at /, the console at /console, both self-contained', async () => {
+test('pages: the homepage at /, the console at /console, their brand files, nothing from another site', async () => {
   const t = await setup();
   const home = await t.app.inject({ method: 'GET', url: '/' });
   assert.equal(home.statusCode, 200);
@@ -27,11 +27,53 @@ test('pages: the homepage at /, the console at /console, both self-contained', a
   assert.match(home.body, /href="\/console"/);
   const console_ = await t.app.inject({ method: 'GET', url: '/console' });
   assert.equal(console_.statusCode, 200);
-  assert.match(console_.body, /<title>Flyttmail Console<\/title>/);
+  assert.match(console_.body, /<title>FlyttMail Console<\/title>/);
   for (const r of [home, console_]) {
     assert.match(r.headers['content-security-policy'] as string, /^default-src 'self';/);
     assert.doesNotMatch(r.body, /<(script|link)[^>]+(src|href)="https?:/, 'nothing loaded from another site');
+    assert.match(r.body, /href="\/assets\/brand\.css"/);
+    assert.match(r.body, /src="\/assets\/theme\.js"/);
   }
+  const css = await t.app.inject({ method: 'GET', url: '/assets/brand.css' });
+  assert.equal(css.statusCode, 200);
+  assert.match(css.headers['content-type'] as string, /text\/css/);
+  assert.match(css.body, /--accent:light-dark\(#0F7F6C,#C6F135\)/, 'Fjord pine in light, Signal lime in dark');
+  const fonts = [...css.body.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.equal(fonts.length, 3);
+  for (const url of fonts) {
+    const f = await t.app.inject({ method: 'GET', url });
+    assert.equal(f.statusCode, 200, url);
+    assert.equal(f.headers['content-type'], 'font/woff2');
+    assert.equal(f.rawPayload.subarray(0, 4).toString(), 'wOF2');
+  }
+  assert.equal((await t.app.inject({ method: 'GET', url: '/assets/theme.js' })).statusCode, 200);
+  assert.equal((await t.app.inject({ method: 'GET', url: '/assets/fonts/LICENSE-Inter.txt' })).statusCode, 200);
+  for (const url of ['/assets/../src/config.ts', '/assets/nope.css', '/assets/fonts/']) {
+    assert.equal((await t.app.inject({ method: 'GET', url })).statusCode, 404, url);
+  }
+});
+
+test('template starters: three designs for three emails, each renders and saves as a template', async () => {
+  const t = await setup();
+  const { data } = (await t.call('GET', '/v1/template-starters')).body;
+  assert.deepEqual([...new Set(data.map((s: { style: string }) => s.style))], ['fjord', 'signal', 'postmark']);
+  assert.deepEqual([...new Set(data.map((s: { kind: string }) => s.kind))], ['welcome', 'receipt', 'password-reset']);
+  assert.equal(data.length, 9);
+  for (const s of data) {
+    assert.match(s.html, /^<!DOCTYPE html>/);
+    assert.doesNotMatch(s.html, /flyttmail/i, 'the customer\'s brand only');
+    assert.doesNotMatch(s.html, /<(script|link|img)\b/i, 'nothing that email clients block');
+    assert.ok(s.text.length > 40);
+    const created = await t.call('POST', '/v1/templates', { name: s.name, subject: s.subject, html: s.html, text: s.text });
+    assert.equal(created.status, 201, s.id);
+    const pv = (await t.call('POST', `/v1/templates/${created.body.id}/preview`, { variables: s.variables })).body;
+    assert.doesNotMatch(pv.subject + pv.html + pv.text, /\{\{/, `${s.id}: every variable is filled`);
+    assert.match(pv.html, /Acme/);
+    for (const v of Object.values(s.variables) as string[]) assert.ok(pv.html.includes(v) && pv.text.includes(v), `${s.id}: ${v} shown`);
+  }
+  const escaped = (await t.call('POST', `/v1/templates/${(await t.call('GET', '/v1/templates')).body.data[0].id}/preview`, { variables: { company_name: '<b>x</b>' } })).body;
+  assert.match(escaped.html, /&lt;b&gt;x&lt;\/b&gt;/, 'variables are escaped in HTML');
+  assert.equal((await t.app.inject({ method: 'GET', url: '/v1/template-starters' })).statusCode, 401);
 });
 
 test('domain: DNS records, verification, and sending requires a verified domain', async () => {

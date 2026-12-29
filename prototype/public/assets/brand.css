@@ -1,0 +1,62 @@
+/* FlyttMail brand: shared by the homepage and the console.
+   Light theme = direction A "Fjord" (ink, pine, glacier). Dark theme = direction B "Signal" (carbon, graphite, lime).
+   Fonts are self-hosted (SIL Open Font License, see fonts/LICENSE-*.txt), so no page loads anything from another site. */
+@font-face{font-family:"Inter";src:url("/assets/fonts/inter.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Inter Tight";src:url("/assets/fonts/inter-tight.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("/assets/fonts/jetbrains-mono.woff2") format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
+
+:root{color-scheme:light dark}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+:root{
+  --display:"Inter Tight","Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  --bg:light-dark(#FFFFFF,#08090B);          /* page */
+  --soft:light-dark(#EEF2F6,#0D0F12);        /* Glacier / quiet bands */
+  --panel:light-dark(#FFFFFF,#111317);       /* cards; Graphite */
+  --ink:light-dark(#0E1A2B,#F1F2F4);         /* Fjord ink */
+  --muted:light-dark(#4A5868,#A2A8B3);       /* Fog */
+  --line:light-dark(#DCE3EA,#23262D);        /* Mist */
+  --line2:light-dark(#C3CDD8,#3A3F48);
+  --grid:light-dark(#F1F4F7,#14171C);
+
+  --accent:light-dark(#0F7F6C,#C6F135);      /* Pine / Signal lime */
+  --accent-hover:light-dark(#0B6E5D,#D5F86A);
+  --on-accent:light-dark(#FFFFFF,#0A0B0D);
+  --accent-text:light-dark(#0F7F6C,#C6F135);
+  --accent-soft:light-dark(#E2F3EF,#1D260E);
+
+  --ok:light-dark(#0B6E5D,#C6F135);  --ok-bg:light-dark(#E2F3EF,#1D260E);
+  --warn:light-dark(#8A5A00,#F5C451); --warn-bg:light-dark(#F7EBCF,#2A2210);
+  --bad:light-dark(#A1401A,#FF9466);  --bad-bg:light-dark(#FCEBE3,#2B1610);   /* Ember / Flare */
+  --info:light-dark(#2C4A6E,#B8C4D6); --info-bg:light-dark(#E6EDF5,#181C22);
+
+  /* Dark surfaces (code, sidebar, footer): ink in light, near-black in dark. */
+  --deep:light-dark(#0E1A2B,#0B0C0F);
+  --deep-2:light-dark(#13243A,#111317);
+  --deep-3:light-dark(#1C2D43,#1B1E24);
+  --deep-line:light-dark(#22334A,#23262D);
+  --deep-text:light-dark(#DCE6F0,#E6E8EC);
+  --deep-muted:light-dark(#A9B6C4,#A2A8B3);
+  --deep-accent:light-dark(#5ED1BA,#C6F135);
+
+  /* The mark: two stacked chevrons (an envelope's flap, mail moving forward). */
+  --mark-bg:light-dark(#0E1A2B,#C6F135);
+  --mark-fg:light-dark(#FFFFFF,#0A0B0D);
+  --mark-fg2:light-dark(#5ED1BA,#56691A);
+}
+.on-deep{--mark-bg:light-dark(#0F7F6C,#C6F135);--mark-fg:light-dark(#FFFFFF,#0A0B0D);--mark-fg2:light-dark(#A6E6D8,#56691A)}
+.mark rect{fill:var(--mark-bg)}
+.mark path{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.mark path:first-of-type{stroke:var(--mark-fg)}
+.mark path:last-of-type{stroke:var(--mark-fg2)}
+
+/* Theme switch (sun shown in dark, moon in light). */
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer;padding:0;flex:none}
+.theme-toggle:hover{border-color:var(--line2)}
+.theme-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle .sun{display:none}
+:root[data-theme=dark] .theme-toggle .sun{display:block}
+:root[data-theme=dark] .theme-toggle .moon{display:none}

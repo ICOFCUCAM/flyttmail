@@ -7,7 +7,16 @@ delivery intelligence and abuse protection, with delivery through Amazon SES, ot
 - **Plan:** [`docs/EXECUTION_PLAN.md`](../docs/EXECUTION_PLAN.md): vision, architecture, ecosystem roles, roadmap
 - **Onboarding register:** [`docs/ONBOARDING_REGISTER.md`](../docs/ONBOARDING_REGISTER.md): what is needed to execute it
 - **Pages:** the homepage (`public/home.html`) at `/`, the customer console (`public/index.html`) at `/console`. Both
-  are single files that load nothing from other sites (the page's content security policy allows only itself).
+  load only their shared brand files from `/assets/` (`brand.css`, `theme.js` and self-hosted fonts) and nothing from
+  other sites (the page's content security policy allows only itself).
+- **Brand:** the light theme is direction A, Fjord (ink `#0E1A2B`, pine `#0F7F6C`, glacier `#EEF2F6`); the dark theme
+  is direction B, Signal (carbon `#08090B`, graphite `#111317`, lime `#C6F135`). Both pages follow the system setting
+  and have a switch that remembers the choice. Type: Inter Tight (headings), Inter (text), JetBrains Mono (code),
+  self-hosted under the SIL Open Font License (`public/assets/fonts/LICENSE-*.txt`).
+- **Template starters:** `GET /v1/template-starters` returns nine ready-made emails, three designs (Fjord, Signal,
+  Postmark) for a welcome, a receipt and a password reset (`src/services/starters.ts`). They are table-based HTML
+  with inline styles and a plain-text part, and name only the customer's company, never FlyttMail. The console's
+  Templates page offers them under "Start from a design"; a starter becomes the customer's own template when saved.
   The homepage's prices are the proposed ones of plan §9.1 and are marked so; accounts are still created by an
   operator (early access), so its calls to action lead to the console's sign-in.
 

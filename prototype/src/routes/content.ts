@@ -4,6 +4,7 @@ import type { AppContext } from '../server.ts';
 import { authenticate, requireFeature } from '../auth.ts';
 import { transaction } from '../db.ts';
 import { ApiError, newId, now, parseAddress, parseJson } from '../lib/util.ts';
+import { STARTERS } from '../services/starters.ts';
 import { createTemplate, getTemplate, getTemplateVersion, renderTemplate, updateTemplate, type TemplateRow } from '../services/templates.ts';
 import { getAudience, publicContact, upsertContact, type ContactRow } from '../services/contacts.ts';
 import { getBroadcast, publicBroadcast, segmentContacts, type BroadcastRow } from '../services/broadcasts.ts';
@@ -31,6 +32,12 @@ export function contentRoutes(app: FastifyInstance, { db, config }: AppContext) 
     const auth = authenticate(db, req);
     const rows = db.prepare('SELECT * FROM templates WHERE account_id = ? ORDER BY name').all(auth.accountId) as unknown as TemplateRow[];
     return { data: rows.map(publicTemplate) };
+  });
+
+  // Ready-made designs to start a template from (three styles for welcome, receipt and password-reset emails).
+  app.get('/v1/template-starters', async (req) => {
+    authenticate(db, req);
+    return { object: 'list', data: STARTERS };
   });
 
   app.get('/v1/templates/:id', async (req) => {

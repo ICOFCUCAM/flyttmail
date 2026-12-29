@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DB } from './db.ts';
 import type { Config } from './config.ts';
@@ -37,8 +37,20 @@ export function buildServer(ctx: Omit<AppContext, 'resolver'> & { resolver?: Dns
     return reply.code(500).send({ error: { code: 'internal_error', message: 'Something went wrong' } });
   });
 
-  // The homepage at /, the customer console at /console (both self-contained pages: nothing loaded from elsewhere).
+  // The homepage at /, the customer console at /console, and their shared brand files under /assets/
+  // (stylesheet, theme switch, self-hosted fonts). Nothing is loaded from another site.
   const page = (file: string) => readFileSync(fileURLToPath(new URL(`../public/${file}`, import.meta.url)), 'utf8');
+  const TYPES: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+  const assets = new Map<string, { type: string; body: Buffer }>();
+  for (const name of ['brand.css', 'theme.js', ...readdirSync(fileURLToPath(new URL('../public/assets/fonts', import.meta.url))).map((f) => `fonts/${f}`)]) {
+    const type = TYPES[name.slice(name.lastIndexOf('.'))];
+    if (type) assets.set(name, { type, body: readFileSync(fileURLToPath(new URL(`../public/assets/${name}`, import.meta.url))) });
+  }
+  app.get('/assets/*', async (req, reply) => {
+    const asset = assets.get((req.params as { '*': string })['*']);
+    if (!asset) throw new ApiError(404, 'not_found', 'Not found');
+    return reply.type(asset.type).header('cache-control', 'public, max-age=3600').send(asset.body);
+  });
   const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
   const home = page('home.html');
   const dashboard = page('index.html');
